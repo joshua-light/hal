@@ -118,6 +118,10 @@ pub(super) async fn drain_input(
                         }
                         let sel_before = (app.sessions.sel_group, app.sessions.sel_in_group);
                         keys::handle_key(app, key, terminal, scan_tx, detail_tx).await;
+                        if app.tasks.external_edit {
+                            keys::run_external_editor(app, terminal);
+                            r.full_redraw = true;
+                        }
                         let sel_after = (app.sessions.sel_group, app.sessions.sel_in_group);
                         if sel_before != sel_after {
                             log::debug!("key: selection {:?} -> {:?}", sel_before, sel_after);

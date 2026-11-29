@@ -7,12 +7,13 @@ use crate::folder_picker::FolderPicker;
 use crate::tasks::store::{TaskState, TaskStatus};
 use std::path::PathBuf;
 
-/// Wrap a board task's text in plan-first framing: the agent investigates
-/// and presents a plan, then holds until the user approves (Space sends
-/// [`PROCEED_PROMPT`](super::PROCEED_PROMPT)). This is what makes the Planning column honest — the
-/// agent genuinely isn't implementing while the card sits there.
+/// Wrap a card's brief ([`crate::tasks::brief`]) in plan-first framing: the
+/// agent investigates and presents a plan, then holds until the user
+/// approves (Space sends [`PROCEED_PROMPT`](super::PROCEED_PROMPT)). This is
+/// what makes the Planning column honest — the agent genuinely isn't
+/// implementing while the card sits there.
 pub(super) fn planning_prompt(task: &TaskState) -> String {
-    let mut prompt = task.prompt.clone();
+    let mut prompt = crate::tasks::brief(task);
     for note in task_notes(task) {
         prompt.push_str("\n\n");
         prompt.push_str(&note);
@@ -31,15 +32,16 @@ pub(super) fn planning_prompt(task: &TaskState) -> String {
 /// prompt; a pasted logfile belongs on disk, one Read away.
 const NOTE_PROMPT_BUDGET: usize = 2000;
 
-/// The task's `note` attachments (context pasted in the add popup, or `p`
-/// pasted onto the card later) as prompt sections, in attach order. Each is
+/// The notes you attached (`p`, or typed in the attach popup) as prompt
+/// sections, in attach order; an agent's own notes are its log, which it
+/// reads with `hal board notes`. Each is
 /// labelled with the file it came from, so the agent can read the rest of a
 /// note that was too long to quote — and unreadable notes are skipped rather
 /// than failing the spawn.
 fn task_notes(task: &TaskState) -> Vec<String> {
     task.artifacts
         .iter()
-        .filter(|a| a.kind == "note")
+        .filter(|a| a.kind == "note" && a.original != "cli")
         .filter_map(|a| {
             let text = std::fs::read_to_string(&a.path).ok()?;
             let text = text.trim();
@@ -270,12 +272,12 @@ mod tests {
     fn an_oversized_note_is_quoted_up_to_the_budget() {
         with_temp_home(|| {
             let mut app = App::new();
-            app.enter_task_input();
-            app.tasks.input = "big one".into();
-            app.tasks.context = "x".repeat(NOTE_PROMPT_BUDGET + 500);
-            assert!(app.submit_task_input());
+            let id = app.tasks.board.add("big one").unwrap().unwrap();
+            let note = "x".repeat(NOTE_PROMPT_BUDGET + 500);
+            let state = crate::ops::task::task_artifact_add_text(&id, &note, "typed").unwrap();
+            app.tasks.board.adopt(state);
 
-            let t = app.selected_board_task().unwrap().clone();
+            let t = app.tasks.board.get(&id).unwrap().clone();
             let prompt = planning_prompt(&t);
             assert!(prompt.contains("read the file for the rest"));
             // Exactly the budget is quoted — the temp-dir path in the

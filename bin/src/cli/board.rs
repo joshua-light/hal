@@ -18,7 +18,7 @@ use hal_lib::ops;
 use hal_lib::tasks::store::{self, TaskPriority};
 use hal_lib::tasks::{parse_tags, PersonalBoard};
 
-const VERBS: &str = "`add`, `note`, `notes` or `done`";
+const VERBS: &str = "`add`, `show`, `note`, `notes` or `done`";
 
 pub(crate) fn board_subcommand(args: &[String]) -> Result<(), CliError> {
     let (verb, rest) = args
@@ -26,6 +26,7 @@ pub(crate) fn board_subcommand(args: &[String]) -> Result<(), CliError> {
         .ok_or_else(|| CliError::Usage(format!("board <verb>: missing verb (try {})", VERBS)))?;
     match verb.as_str() {
         "add" => board_add(rest),
+        "show" => board_show(rest),
         "note" => board_note(rest),
         "notes" => board_notes(rest),
         "done" => board_done(rest),
@@ -81,6 +82,45 @@ fn board_add(args: &[String]) -> Result<(), CliError> {
         "ok": true,
         "task_id": task_id,
         "status": "todo",
+    }));
+    Ok(())
+}
+
+/// `hal board show --task ID [--json]`
+///
+/// The card as its agent was briefed ([`hal_lib::tasks::brief`]), so a
+/// session can read it again after the opening prompt scrolled away.
+/// `--json` emits `{"ok":true,"task_id",…,"name","status","description",
+/// "task_md","attachments":[{kind,path,caption,added_at}…]}`.
+fn board_show(args: &[String]) -> Result<(), CliError> {
+    let f = parse_flags(args)?;
+    let task_id = super::require_task(&f)?;
+    let card = store::read_task_state(&task_id)
+        .map_err(|e| CliError::Other(format!("read card {}: {}", task_id, e)))?;
+    if !f.json {
+        println!("{}", hal_lib::tasks::brief(&card));
+        return Ok(());
+    }
+    let attachments: Vec<serde_json::Value> = card
+        .artifacts
+        .iter()
+        .map(|a| {
+            serde_json::json!({
+                "kind": a.kind,
+                "path": a.path,
+                "caption": a.caption,
+                "added_at": a.added_at,
+            })
+        })
+        .collect();
+    print_json(&serde_json::json!({
+        "ok": true,
+        "task_id": card.task_id,
+        "name": card.name(),
+        "status": card.status.as_str(),
+        "description": card.prompt,
+        "task_md": store::task_md_file(&card.task_id).map(|p| p.display().to_string()),
+        "attachments": attachments,
     }));
     Ok(())
 }

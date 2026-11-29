@@ -1,5 +1,5 @@
 use super::Effect;
-use crate::app::App;
+use crate::app::{App, TasksLayout};
 use crate::config;
 use crate::models;
 use crate::tasks::store::TaskPriority;
@@ -30,8 +30,10 @@ pub enum TasksCommand {
     OpenAssignPicker,
     /// `S` — assign the focused task an agent at `$HOME`.
     AssignAtHome,
-    /// `r` — open the rename popup for the focused card.
+    /// `r` — open the editor on the focused card's name.
     OpenRename,
+    /// `e` — open the editor on the focused card's description.
+    OpenEdit,
     /// `T` — open the deliverable-kind picker for the focused card.
     OpenKindPicker,
     /// `t` — open the tag editor for the focused card.
@@ -42,11 +44,13 @@ pub enum TasksCommand {
     DeleteSelected,
     /// `c` — clear the Done column (undoable).
     ClearDone,
-    /// `f`/Enter — attach a live agent, resume a dead one, or explain.
+    /// Enter — attach a live agent, resume a dead one, or explain.
     FocusAgent,
-    /// `v` — open the Task Info popup (prompt + attachments) for the
-    /// focused card.
+    /// `f` — in the split, move the keyboard into the card's page to edit
+    /// it in place; on the board, open the editor.
     OpenTaskInfo,
+    /// `v` — switch between the split and the kanban board.
+    ToggleLayout,
     /// `A` on the grid / `a` inside the Task Info popup — open the attach
     /// input (paste a file path or URL). `from_info` routes submit/cancel
     /// back to where it was opened.
@@ -69,10 +73,21 @@ impl App {
     pub(super) fn execute_tasks(&mut self, cmd: TasksCommand) -> Vec<Effect> {
         use TasksCommand::*;
         match cmd {
+            // The split's list runs every column as one list.
+            NavRight if self.tasks.layout == TasksLayout::Split => self.task_page_column_step(1),
+            NavLeft if self.tasks.layout == TasksLayout::Split => self.task_page_column_step(-1),
+            NavDown if self.tasks.layout == TasksLayout::Split => self.task_page_step(1),
+            NavUp if self.tasks.layout == TasksLayout::Split => self.task_page_step(-1),
             NavRight => self.tasks.col_right(),
             NavLeft => self.tasks.col_left(),
             NavDown => self.tasks.row_down(),
             NavUp => self.tasks.row_up(),
+            ToggleLayout => {
+                self.tasks.layout = match self.tasks.layout {
+                    TasksLayout::Split => TasksLayout::Board,
+                    TasksLayout::Board => TasksLayout::Split,
+                };
+            }
             MoveTaskRight => {
                 let msg = self.move_selected_task(1);
                 self.status_or(msg, "nothing to move right");
@@ -106,6 +121,11 @@ impl App {
                     self.set_status("no task focused".into());
                 }
             }
+            OpenEdit => {
+                if !self.enter_task_edit(crate::app::EditorField::Description) {
+                    self.set_status("no task focused".into());
+                }
+            }
             OpenTags => {
                 if !self.enter_task_tags() {
                     self.set_status("no task focused".into());
@@ -132,7 +152,13 @@ impl App {
             ClearDone => self.clear_done_tasks(),
             FocusAgent => return self.focus_task_agent(),
             OpenTaskInfo => {
-                if !self.enter_task_info() {
+                let opened = match self.tasks.layout {
+                    TasksLayout::Split => self.enter_task_info(),
+                    TasksLayout::Board => {
+                        self.enter_task_edit(crate::app::EditorField::Description)
+                    }
+                };
+                if !opened {
                     self.set_status("no task focused".into());
                 }
             }
@@ -155,16 +181,17 @@ impl App {
                 self.status_or(msg, "no task focused");
             }
             SubmitInput => {
-                let renaming = self.tasks.renaming.is_some();
-                if !self.submit_task_input() {
-                    let msg = self.tasks.take_persistence_error().unwrap_or_else(|| {
-                        if renaming {
-                            "empty task — rename cancelled".into()
-                        } else {
-                            "empty task — nothing added".into()
-                        }
-                    });
+                let editing = self.tasks.editor.editing.is_some();
+                let saved = self.submit_task_input();
+                // A save can land and still have a file that failed to attach.
+                if let Some(msg) = self.tasks.take_persistence_error() {
                     self.set_status(msg);
+                } else if !saved {
+                    self.set_status(if editing {
+                        "nothing changed".into()
+                    } else {
+                        "empty task — nothing added".into()
+                    });
                 }
             }
             SubmitTags => {

@@ -9,6 +9,20 @@ use super::store::{
     TaskStatus,
 };
 
+/// What a card stores for an editor's `name` and `description`: the title
+/// and the description, both trimmed. A card with only a name takes it as
+/// its description and keeps no title, so an agent always gets text and a
+/// one-line card reads as it always did. `None` when both are blank.
+pub fn name_and_description(name: &str, description: &str) -> Option<(Option<String>, String)> {
+    let (name, description) = (name.trim(), description.trim());
+    match (name.is_empty(), description.is_empty()) {
+        (true, true) => None,
+        (false, true) => Some((None, name.to_string())),
+        (true, false) => Some((None, description.to_string())),
+        (false, false) => Some((Some(name.to_string()), description.to_string())),
+    }
+}
+
 /// In-memory snapshot of the personal board: every `~/.hal/tasks/<id>/`
 /// task, ordered by `created_at` (ties broken by id, which embeds nanos).
 /// Mutations write through the per-task locked store and update the snapshot
@@ -98,17 +112,50 @@ impl PersonalBoard {
         tags: Vec<String>,
         priority: TaskPriority,
     ) -> io::Result<Option<String>> {
-        let text = text.trim();
-        if text.is_empty() {
+        self.add_named("", text, tags, priority)
+    }
+
+    /// [`Self::add_configured`] with a name beside the description (see
+    /// [`name_and_description`]). Returns `None` when both are blank.
+    pub fn add_named(
+        &mut self,
+        name: &str,
+        description: &str,
+        tags: Vec<String>,
+        priority: TaskPriority,
+    ) -> io::Result<Option<String>> {
+        let Some((title, text)) = name_and_description(name, description) else {
             return Ok(None);
-        }
-        let mut state = TaskState::new(text.to_string());
+        };
+        let mut state = TaskState::new(text);
+        state.title = title;
         state.tags = tags;
         state.priority = priority;
         write_task_state(&state)?;
         let id = state.task_id.clone();
         self.tasks.push(state);
         Ok(Some(id))
+    }
+
+    /// Replace a task's name and description in one write (see
+    /// [`name_and_description`]), leaving status and any agent binding
+    /// untouched. Both blank, or nothing changed, or an unknown id: false.
+    pub fn edit(&mut self, id: &str, name: &str, description: &str) -> io::Result<bool> {
+        let Some((title, text)) = name_and_description(name, description) else {
+            return Ok(false);
+        };
+        if self
+            .get(id)
+            .is_none_or(|t| t.title == title && t.prompt == text)
+        {
+            return Ok(false);
+        }
+        let updated = update_task(id, |s| {
+            s.title = title;
+            s.prompt = text;
+        })?;
+        self.adopt(updated);
+        Ok(true)
     }
 
     /// Replace a task's text (trimmed), leaving status and any agent

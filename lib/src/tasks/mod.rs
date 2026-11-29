@@ -7,7 +7,8 @@
 //!
 //! - `board`: [`PersonalBoard`], the loaded board and its mutations.
 //! - `binding`: keeps a card's `session_id` and `tmux` in step with the scan.
-//! - `quick_add`: the add popup's `#tag` / `!N` syntax and tag normalization.
+//! - `quick_add`: the editor's `#tag` / `!N` syntax and tag normalization.
+//! - `brief`: the card as an agent's opening text.
 //! - `archive`: the append-only log of removed cards.
 //! - `meta`: board-level state in `~/.hal/board.json`.
 //! - [`store`]: per-task `state.json` files, locking and atomic writes.
@@ -19,6 +20,7 @@
 mod archive;
 mod binding;
 mod board;
+mod brief;
 mod meta;
 mod quick_add;
 mod status;
@@ -28,5 +30,6 @@ pub mod session_links;
 pub mod stats;
 pub mod store;
 
-pub use board::PersonalBoard;
+pub use board::{name_and_description, PersonalBoard};
+pub use brief::brief;
 pub use quick_add::{parse_quick_add, parse_tags, QuickAdd};

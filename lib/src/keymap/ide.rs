@@ -62,8 +62,10 @@ pub(super) static MAPS: Keymaps = Keymaps {
     ],
     board: &[
         bind!(Do(T::OpenAddInput), [NEW, INS], "ctrl+n" => "add"),
+        bind!(Do(T::OpenTaskInfo), [ch('f')], "edit"),
+        bind!(Do(T::ToggleLayout), [ch('v')], "layout"),
         bind!(Do(T::FocusAgent), [ENTER], "focus agent"),
-        bind!(Do(T::OpenTaskInfo), [ch('v')], "info"),
+        bind!(Do(T::OpenEdit), [ch('e')], "editor"),
         bind!(Do(T::OpenAssignPicker), [ch('s')], "assign agent"),
         bind!(Do(T::AssignAtHome), [ch('S')], "agent in ~"),
         bind!(Do(T::NavLeft), [LEFT], "←/→" => "col"),
@@ -103,12 +105,9 @@ pub(super) static MAPS: Keymaps = Keymaps {
             [ctrl(ch('v')), ch('p')],
             "paste note"
         ),
-        bind!(TaskInfoKey::CopyPath, [ctrl(ch('c')), ch('c')], "ctrl+c" => "copy path"),
         bind!(TaskInfoKey::Open, [ENTER, ch('o')], "enter" => "open"),
+        bind!(TaskInfoKey::CopyPath, [ctrl(ch('c')), ch('c')], "ctrl+c" => "copy path"),
         bind!(TaskInfoKey::Remove, [DEL, BKSP], "del" => "remove"),
-        bind!(TaskInfoKey::PageUp, [PGUP], "PgUp/PgDn" => "scroll"),
-        bind!(TaskInfoKey::PageDown, [PGDN], join),
-        bind!(TaskInfoKey::Close, [ESC, ch('v'), ch('q')], "esc" => "close"),
     ],
     agents: &[
         bind!(H::OpenDetail, [ENTER, ch('i')], "enter" => "page"),
@@ -183,6 +182,7 @@ pub(super) static MAPS: Keymaps = Keymaps {
     filter_picker: shared::FILTER_PICKER,
     session_finder: shared::SESSION_FINDER,
     text_input: shared::TEXT_INPUT,
+    task_editor: shared::TASK_EDITOR,
     confirm_close: shared::CONFIRM_CLOSE,
     pane: shared::PANE,
     everywhere: shared::EVERYWHERE,

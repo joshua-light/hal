@@ -34,6 +34,28 @@ pub(super) const TEXT_INPUT: Keymap<TextKey> = &[
     bind!(TextKey::Erase, [BKSP]),
 ];
 
+/// The task editor, in its popup and in place on the task page. Enter
+/// breaks a line, so saving takes a chord: Ctrl+S everywhere, Ctrl+Enter
+/// where the kitty protocol tells it from Enter. On the page Esc saves too.
+pub(super) const TASK_EDITOR: Keymap<EditorKey> = &[
+    bind!(EditorKey::Save, [ctrl(ch('s')), ctrl(ENTER)], "ctrl+s" => "save"),
+    bind!(EditorKey::NextField, [TAB], "tab" => "field"),
+    bind!(EditorKey::PrevField, [BACKTAB]),
+    bind!(EditorKey::External, [ctrl(ch('e'))], "ctrl+e" => "$EDITOR"),
+    bind!(EditorKey::Cancel, [ESC, F1], "esc/F1" => "cancel"),
+    bind!(EditorKey::Newline, [ENTER]),
+    bind!(EditorKey::Left, [LEFT]),
+    bind!(EditorKey::Right, [RIGHT]),
+    bind!(EditorKey::Up, [UP]),
+    bind!(EditorKey::Down, [DOWN]),
+    bind!(EditorKey::Home, [HOME]),
+    bind!(EditorKey::End, [END]),
+    bind!(EditorKey::PageUp, [PGUP]),
+    bind!(EditorKey::PageDown, [PGDN]),
+    bind!(EditorKey::Erase, [BKSP]),
+    bind!(EditorKey::Delete, [DEL]),
+];
+
 pub(super) const CONFIRM_CLOSE: Keymap<ConfirmKey> = &[
     bind!(ConfirmKey::Yes, [ch('y'), ch('Y')], "y" => "confirm"),
     bind!(ConfirmKey::No, [ch('n'), ch('N'), ESC, ch('q')], "n/esc" => "cancel"),

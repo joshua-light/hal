@@ -33,6 +33,8 @@ mod sessions;
 mod settings;
 mod tasks;
 
+pub(crate) use tasks::run_external_editor;
+
 /// What a key means where printable keys are text.
 pub(super) enum Typed<A> {
     Do(A),

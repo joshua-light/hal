@@ -3,8 +3,9 @@
 //!
 //! - `order`: column order, cursor resolution, the board filter.
 //! - `lifecycle`: status transitions, priority, delete and undo.
-//! - `input`: the add, rename and tag popups.
-//! - `attach`: the Task Info popup and card attachments.
+//! - `editor`: the task editor's fields and cursor.
+//! - `input`: the task editor, the tag popup and paste routing.
+//! - `attach`: the task page and card attachments.
 //! - `kind_picker`: the deliverable-kind picker (`T`).
 //! - `assign`: spawning or resuming the agent bound to a card.
 
@@ -15,11 +16,13 @@ use crate::tasks::PersonalBoard;
 
 mod assign;
 mod attach;
+mod editor;
 mod input;
 mod kind_picker;
 mod lifecycle;
 mod order;
 
+pub use editor::{EditorField, TaskEditor, TextBuffer};
 pub use kind_picker::TaskKindPickerState;
 pub use lifecycle::PROCEED_PROMPT;
 
@@ -70,14 +73,16 @@ fn statuses_for(col: TaskStatus, show_planning: bool) -> Vec<TaskStatus> {
     }
 }
 
-/// Which field of the add-task popup keystrokes land in. The popup is two
-/// fields — the one-line task text and the free-form context under it — and
-/// Tab moves between them. Rename mode only ever uses [`TaskField::Text`].
+/// How the Tasks tab lays out its cards. `Split` is what it opens on: every
+/// card in a list on the left, the selected one's page on the right, as the
+/// Sessions tab docks a session; `f` moves the keyboard into the page to
+/// edit the card in place. `Board` is the kanban columns. Runtime toggle
+/// (`v`), in-memory only.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TaskField {
+pub enum TasksLayout {
     #[default]
-    Text,
-    Context,
+    Split,
+    Board,
 }
 
 pub struct TasksView {
@@ -89,23 +94,17 @@ pub struct TasksView {
     pub col: usize,
     /// Row cursor within the focused column.
     pub row: usize,
-    /// In-progress text for the add/rename-task popup
-    /// ([`crate::app::View::TaskInput`]).
+    /// In-progress text for the one-line task popups: tags, attach, filter.
     pub input: String,
-    /// Free-form context typed or pasted under the task line in the add
-    /// popup. Committed as the new task's first `note` attachment, so the
-    /// agent that later picks the card up reads it (see
-    /// [`crate::app::App::submit_task_input`]). Unused while renaming.
-    pub context: String,
-    /// Which of the two add-popup fields keystrokes land in.
-    pub field: TaskField,
-    /// Task id being renamed: set when `r` opens the popup, consumed on
-    /// submit, cleared if the popup is cancelled. None means the popup
-    /// adds a new task.
-    pub renaming: Option<String>,
+    /// The task editor ([`crate::app::View::TaskInput`]): add, or edit the
+    /// card it names.
+    pub editor: TaskEditor,
+    /// Ctrl+E in the editor asked for `$EDITOR`. `bin` runs it, since only
+    /// it can hand the terminal over, and clears this.
+    pub external_edit: bool,
     /// Task id whose tags are being edited: set when `t` opens the tag popup
     /// ([`crate::app::View::TaskTags`]), consumed on submit, cleared on cancel.
-    /// Shares the `input` buffer with the add/rename popup (only one is ever
+    /// Shares the `input` buffer with the attach popup (only one is ever
     /// open at a time).
     pub tagging: Option<String>,
     /// Task id awaiting a folder pick: set when `s` opens the picker, consumed
@@ -123,9 +122,11 @@ pub struct TasksView {
     /// typed note, false as a file path or URL. Tab flips it; the buffer
     /// survives the flip so a wrong-mode start costs nothing.
     pub attach_note: bool,
-    /// Selected attachment index inside the Task Info popup
+    /// Selected attachment on the task page while it has the keyboard
     /// ([`crate::app::View::TaskInfo`]).
     pub info_sel: usize,
+    /// The split (list and page, the default) or the kanban board.
+    pub layout: TasksLayout,
     /// Frozen display order (task ids) for the live columns. The
     /// needs-input float is computed once on tab entry
     /// ([`crate::app::App::refresh_in_progress_order`]) instead of on every
@@ -153,15 +154,15 @@ impl TasksView {
             col: 0,
             row: 0,
             input: String::new(),
-            context: String::new(),
-            field: TaskField::default(),
-            renaming: None,
+            editor: TaskEditor::default(),
+            external_edit: false,
             tagging: None,
             pending_assign: None,
             attaching: None,
             attach_from_info: false,
             attach_note: true,
             info_sel: 0,
+            layout: TasksLayout::default(),
             in_progress_order: Vec::new(),
             filter: String::new(),
             undo: None,
@@ -176,7 +177,8 @@ impl TasksView {
         if self.filter.is_empty() {
             return true;
         }
-        fuzzy_match(&self.filter, &t.prompt).is_some()
+        fuzzy_match(&self.filter, &t.name()).is_some()
+            || fuzzy_match(&self.filter, &t.prompt).is_some()
             || t.tags
                 .iter()
                 .any(|tag| fuzzy_match(&self.filter, &format!("#{}", tag)).is_some())

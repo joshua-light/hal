@@ -1,10 +1,6 @@
-//! Card-body helpers for a task's notes and attached files (the Task Info
-//! popup on the Tasks tab).
+//! How the task page labels a card's notes and attached files.
 
 use crate::tasks::store::Artifact;
-use crate::ui::palette::FAINT_TEXT;
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
 use std::path::Path;
 
 /// What the popup should render for an artifact. Path/kind hints determine
@@ -47,78 +43,130 @@ pub(crate) fn classify_artifact(a: &Artifact) -> CardKind {
     }
 }
 
-/// Reads up to `max_bytes` of `path` as lossy UTF-8 and splits into lines. Returns
-/// `None` for binary files (>5 % non-text bytes in the leading 1 KiB) so the
-/// caller can show "(binary file)" rather than dumping garbage at the user.
-pub(crate) fn read_text_excerpt(path: &Path, max_bytes: usize) -> Option<(Vec<String>, usize)> {
-    let bytes = std::fs::read(path).ok()?;
-    let probe_len = bytes.len().min(1024);
-    if probe_len > 0 {
-        let non_text = bytes[..probe_len]
-            .iter()
-            .filter(|&&b| b == 0 || (b < 0x20 && b != b'\n' && b != b'\r' && b != b'\t'))
-            .count();
-        if non_text * 20 > probe_len {
-            return None;
-        }
+/// An attachment's kind for the task page's table: a Nerd Font icon and a
+/// word. Notes get their own word, since a typed note and a text file mean
+/// different things on a card.
+pub(crate) fn kind_label(a: &Artifact) -> (&'static str, &'static str) {
+    if a.kind == "note" {
+        return ("󰎞", "note");
     }
-    let take = bytes.len().min(max_bytes);
-    let head = String::from_utf8_lossy(&bytes[..take]).into_owned();
-    let total_lines = bytes.iter().filter(|&&b| b == b'\n').count() + 1;
-    let head_lines: Vec<String> = head.lines().map(|s| s.to_string()).collect();
-    let truncated = total_lines.saturating_sub(head_lines.len());
-    Some((head_lines, truncated))
+    match classify_artifact(a) {
+        CardKind::Image => ("󰋩", "image"),
+        CardKind::Video => ("󰕧", "video"),
+        CardKind::Text => ("󰈙", "text"),
+        CardKind::Diff => ("±", "diff"),
+        CardKind::Url => ("󰌹", "link"),
+        CardKind::Fallback => ("󰈔", "file"),
+    }
 }
 
-pub(crate) fn evidence_card_header(a: &Artifact, selected: bool, is_lead: bool) -> Line<'static> {
-    let basename = Path::new(&a.path)
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| a.path.clone());
-    let stripe = if selected { "▌ " } else { "  " };
-    let stripe_color = if selected {
-        Color::LightCyan
-    } else {
-        Color::DarkGray
-    };
-    let name_style = if selected {
-        Style::default()
-            .fg(Color::White)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::Gray)
-    };
-    let mut spans = vec![
-        Span::styled(stripe, Style::default().fg(stripe_color)),
-        Span::styled(a.kind.clone(), Style::default().fg(Color::LightMagenta)),
-        Span::styled(" · ", Style::default().fg(Color::DarkGray)),
-        Span::styled(basename, name_style),
-    ];
-    if is_lead {
-        spans.push(Span::styled(" · ", Style::default().fg(Color::DarkGray)));
-        spans.push(Span::styled(
-            "lead",
-            Style::default().fg(Color::Rgb(150, 195, 160)),
-        ));
+/// What the attachment is called: its caption, else the original file's
+/// name, else the stored copy's name without the timestamp hal gave it.
+pub(crate) fn display_name(a: &Artifact) -> String {
+    if let Some(c) = a.caption.as_deref().filter(|c| !c.trim().is_empty()) {
+        return c.trim().to_string();
     }
-    if let Some(c) = a.caption.as_deref() {
-        if !c.is_empty() {
-            spans.push(Span::styled(" · ", Style::default().fg(Color::DarkGray)));
-            spans.push(Span::styled(c.to_string(), Style::default().fg(FAINT_TEXT)));
+    if classify_artifact(a) == CardKind::Url {
+        return a.path.clone();
+    }
+    let base = |p: &str| {
+        Path::new(p)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+    };
+    if let Some(name) = base(&a.original).filter(|_| a.original.contains(['/', '\\', '.'])) {
+        return name;
+    }
+    let stored = base(&a.path).unwrap_or_else(|| a.path.clone());
+    match stored.split_once('-') {
+        Some((ts, rest)) if !rest.is_empty() && ts.chars().all(|c| c.is_ascii_digit()) => {
+            rest.to_string()
         }
+        _ => stored,
     }
-    Line::from(spans)
 }
 
-pub(crate) fn truncated_footer(n: usize) -> Line<'static> {
-    Line::from(Span::styled(
-        format!(
-            "  … (truncated, {} more line{})",
-            n,
-            if n == 1 { "" } else { "s" }
-        ),
-        Style::default()
-            .fg(Color::DarkGray)
-            .add_modifier(Modifier::ITALIC),
-    ))
+/// Who added it: an agent writes through `hal board note` (`cli`), you
+/// through the board.
+pub(crate) fn added_by(a: &Artifact) -> &'static str {
+    match a.original.as_str() {
+        "cli" => "agent",
+        _ => "you",
+    }
+}
+
+/// The stored copy's size (`812 B`, `4.1 KB`), the host for a link, or
+/// empty when the file is gone.
+pub(crate) fn size_label(a: &Artifact) -> String {
+    if classify_artifact(a) == CardKind::Url {
+        return a
+            .path
+            .split("://")
+            .nth(1)
+            .and_then(|rest| rest.split('/').next())
+            .unwrap_or_default()
+            .to_string();
+    }
+    match std::fs::metadata(&a.path) {
+        Ok(m) => human_bytes(m.len()),
+        Err(_) => String::new(),
+    }
+}
+
+fn human_bytes(n: u64) -> String {
+    match n {
+        0..1024 => format!("{} B", n),
+        1024..1_048_576 => format!("{:.1} KB", n as f64 / 1024.0),
+        _ => format!("{:.1} MB", n as f64 / 1_048_576.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn art(kind: &str, path: &str, original: &str, caption: Option<&str>) -> Artifact {
+        Artifact {
+            kind: kind.into(),
+            path: path.into(),
+            original: original.into(),
+            caption: caption.map(Into::into),
+            added_at: 0,
+        }
+    }
+
+    #[test]
+    fn names_drop_the_timestamp_and_prefer_what_you_typed() {
+        let note = art("note", "/s/1764400112-note.md", "typed", None);
+        assert_eq!(display_name(&note), "note.md");
+        let captioned = art("note", "/s/1-note.md", "cli", Some("PR: x#42"));
+        assert_eq!(display_name(&captioned), "PR: x#42");
+        let file = art("file", "/s/17-shot.png", "/home/me/shot.png", None);
+        assert_eq!(display_name(&file), "shot.png");
+        let url = art(
+            "url",
+            "https://ci.example/run/9",
+            "https://ci.example/run/9",
+            None,
+        );
+        assert_eq!(display_name(&url), "https://ci.example/run/9");
+    }
+
+    #[test]
+    fn kinds_and_origins_read_at_a_glance() {
+        assert_eq!(
+            kind_label(&art("note", "/s/1-note.md", "cli", None)),
+            ("󰎞", "note")
+        );
+        assert_eq!(
+            kind_label(&art("file", "/s/a.png", "a.png", None)),
+            ("󰋩", "image")
+        );
+        assert_eq!(kind_label(&art("url", "https://x.y/z", "", None)).1, "link");
+        assert_eq!(added_by(&art("note", "", "cli", None)), "agent");
+        assert_eq!(added_by(&art("note", "", "clipboard", None)), "you");
+        assert_eq!(size_label(&art("url", "https://x.y/z", "", None)), "x.y");
+        assert_eq!(human_bytes(812), "812 B");
+        assert_eq!(human_bytes(4200), "4.1 KB");
+    }
 }

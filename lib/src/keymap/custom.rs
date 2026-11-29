@@ -137,6 +137,7 @@ pub(super) fn customize(base: &Keymaps, overrides: &Overrides) -> (Keymaps, Vec<
         filter_picker: place!(filter_picker, &[]),
         session_finder: place!(session_finder, &[]),
         text_input: place!(text_input, &[]),
+        task_editor: place!(task_editor, &[]),
         confirm_close: place!(confirm_close, &[]),
         pane: place!(pane, &[]),
         everywhere: place!(everywhere, &[]),
@@ -279,6 +280,7 @@ pub fn dump(scheme: Scheme) -> String {
         filter_picker,
         session_finder,
         text_input,
+        task_editor,
         confirm_close,
         pane,
         everywhere

@@ -123,6 +123,32 @@ fn restore_terminal<W: io::Write>(
     Ok(())
 }
 
+/// Run `f` with the terminal handed back to the shell — cooked mode, main
+/// screen — as a child like `$EDITOR` wants it, then take it back and
+/// clear, so the next frame repaints in full. Every mode the hub sets is
+/// restored best-effort, as [`enter`] sets them; mouse capture only when
+/// the hub wants it now.
+pub(crate) fn outside<R>(terminal: &mut Term, mouse: bool, f: impl FnOnce() -> R) -> io::Result<R> {
+    restore_terminal(terminal.backend_mut(), true, true, true)?;
+    terminal.show_cursor()?;
+    let out = f();
+    terminal::enable_raw_mode()?;
+    let backend = terminal.backend_mut();
+    crossterm::execute!(backend, EnterAlternateScreen)?;
+    let _ = crossterm::execute!(
+        backend,
+        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+    );
+    let _ = crossterm::execute!(backend, EnableBracketedPaste);
+    let _ = crossterm::execute!(backend, EnableFocusChange);
+    if mouse {
+        let _ = crossterm::execute!(backend, crossterm::event::EnableMouseCapture);
+    }
+    terminal.hide_cursor()?;
+    terminal.clear()?;
+    Ok(out)
+}
+
 /// Best-effort terminal restore if anything panics (including inside tokio
 /// tasks). Without this, a panic mid-run leaves the terminal in raw mode +
 /// alt screen with no cursor — user has to blindly type `reset` to recover.

@@ -2,8 +2,8 @@ use super::{typed, Typed};
 use crossterm::event::KeyEvent;
 #[cfg(test)]
 use crossterm::event::{KeyCode, KeyModifiers};
-use hal_lib::app::{App, Command, Tab, TasksCommand, View};
-use hal_lib::keymap::{self, BoardKey, TaskInfoKey, TextKey};
+use hal_lib::app::{App, Command, EditorField, Tab, TasksCommand, View};
+use hal_lib::keymap::{self, BoardKey, EditorKey, TaskInfoKey, TextKey};
 
 /// Map a Tasks-board or Tasks-modal-submit key onto a [`Command`]. The
 /// Esc-clears-filter binding claims Esc only while a filter is set, so an
@@ -21,12 +21,14 @@ pub(super) fn map_tasks_command(app: &App, key: &KeyEvent) -> Option<Command> {
             // Reads the clipboard: a bin arm, see `handle`.
             BoardKey::PasteNote => return None,
         },
-        View::TaskInfo => match keymap::resolve(maps.task_info, key)? {
+        View::TaskInfo if on_attachments(app) => match keymap::resolve(maps.task_info, key)? {
             TaskInfoKey::Attach => T::OpenAttachInput { from_info: true },
             TaskInfoKey::Remove => T::RemoveAttachment,
             _ => return None,
         },
-        View::TaskInput if submit() => T::SubmitInput,
+        View::TaskInput if keymap::resolve(maps.task_editor, key) == Some(EditorKey::Save) => {
+            T::SubmitInput
+        }
         View::TaskTags if submit() => T::SubmitTags,
         View::TaskAttachInput if submit() => T::SubmitAttach,
         View::TaskFilter if submit() => T::ApplyFilter,
@@ -53,27 +55,33 @@ pub(super) fn handle(app: &mut App, key: KeyEvent) -> bool {
             paste_note(app);
             true
         }
-        View::TaskInfo => match keymap::resolve(maps.task_info, &key) {
+        View::TaskInfo if on_attachments(app) => match keymap::resolve(maps.task_info, &key) {
             Some(action) => {
                 task_info(app, action);
                 true
             }
-            None => false,
+            None => task_editor(app, key),
         },
+        View::TaskInfo => task_editor(app, key),
         _ => edit_buffer(app, key),
     }
 }
 
-/// Task Info popup: nav + per-attachment actions. Attach and remove are
-/// commands (see `map_tasks_command`); copy/open stay here because they
-/// need the clipboard / OS opener.
+/// Whether the task page has the keyboard with its cursor on the
+/// attachments, where letters act instead of type.
+fn on_attachments(app: &App) -> bool {
+    app.tasks.editor.field == EditorField::Attachments
+}
+
+/// The task page's attachments. Attach and remove are commands (see
+/// `map_tasks_command`); copy/open stay here because they need the
+/// clipboard / OS opener.
 fn task_info(app: &mut App, action: TaskInfoKey) {
     match action {
-        TaskInfoKey::Close => app.close_task_info(),
         TaskInfoKey::Next => app.task_info_next(),
+        // Up from the first attachment goes back to the description.
+        TaskInfoKey::Prev if app.tasks.info_sel == 0 => app.tasks.editor.prev_field(),
         TaskInfoKey::Prev => app.task_info_prev(),
-        TaskInfoKey::PageDown => app.task_info_scroll_by(10),
-        TaskInfoKey::PageUp => app.task_info_scroll_by(-10),
         TaskInfoKey::CopyPath => match app.selected_task_attachment().map(|a| a.path.clone()) {
             None => app.set_status("no attachment to copy".into()),
             Some(path) => match hal_lib::clipboard::copy(&path) {
@@ -93,17 +101,70 @@ fn task_info(app: &mut App, action: TaskInfoKey) {
     }
 }
 
-/// Typing into the add/rename, tag, attach and filter buffers.
+/// Typing in the task editor, in its popup or in place on the task page.
+/// Up and down leave a field from its first or last line, so the fields
+/// read as one page. On the page, Esc saves and gives the keyboard back to
+/// the list.
+fn task_editor(app: &mut App, key: KeyEvent) -> bool {
+    use EditorKey as K;
+    let on_page = app.view == View::TaskInfo;
+    let action = typed(app.keys.maps().task_editor, &key);
+    let editor = &mut app.tasks.editor;
+    let last = matches!(editor.field, EditorField::Files | EditorField::Attachments);
+    match action {
+        Typed::Do(K::Cancel) if on_page => app.close_task_info(),
+        Typed::Do(K::Cancel) => app.close_task_input(),
+        Typed::Do(K::Save) if on_page => {
+            let msg = app.save_task_page();
+            app.set_status(msg);
+        }
+        Typed::Do(K::External) => app.request_external_edit(),
+        Typed::Do(K::NextField) => editor.next_field(),
+        Typed::Do(K::PrevField) => editor.prev_field(),
+        // Nothing types into the attachments table.
+        _ if editor.field == EditorField::Attachments => {}
+        Typed::Do(K::Newline) => editor.newline(),
+        Typed::Do(K::Left) => editor.buffer().left(),
+        Typed::Do(K::Right) => editor.buffer().right(),
+        Typed::Do(K::Home) => editor.buffer().home(),
+        Typed::Do(K::End) => editor.buffer().end(),
+        Typed::Do(K::Erase) => editor.buffer().backspace(),
+        Typed::Do(K::Delete) => editor.buffer().delete(),
+        Typed::Do(K::Up) => {
+            if !editor.buffer().up() && editor.field != EditorField::Name {
+                editor.prev_field();
+            }
+        }
+        Typed::Do(K::Down) => {
+            if !editor.buffer().down() && !last {
+                editor.next_field();
+            }
+        }
+        Typed::Do(K::PageUp) => {
+            for _ in 0..10 {
+                editor.buffer().up();
+            }
+        }
+        Typed::Do(K::PageDown) => {
+            for _ in 0..10 {
+                editor.buffer().down();
+            }
+        }
+        Typed::Char(c) => editor.buffer().insert(c),
+        // The popup's save is a command (see `map_tasks_command`).
+        Typed::Do(K::Save) | Typed::Nothing => return false,
+    }
+    true
+}
+
+/// Typing into the tag, attach and filter buffers, and the task editor.
 fn edit_buffer(app: &mut App, key: KeyEvent) -> bool {
     use TextKey as K;
+    if app.view == View::TaskInput {
+        return task_editor(app, key);
+    }
     let key = typed(app.keys.maps().text_input, &key);
     match (&app.view, key) {
-        (View::TaskInput, Typed::Do(K::Cancel)) => app.close_task_input(),
-        (View::TaskInput, Typed::Do(K::Switch)) => app.toggle_task_input_field(),
-        (View::TaskInput, Typed::Do(K::Erase)) => {
-            app.task_input_buffer().pop();
-        }
-        (View::TaskInput, Typed::Char(c)) => app.task_input_buffer().push(c),
         (View::TaskTags, Typed::Do(K::Cancel)) => app.close_task_tags(),
         (View::TaskTags, Typed::Do(K::Erase)) => {
             app.tasks.input.pop();
@@ -121,6 +182,51 @@ fn edit_buffer(app: &mut App, key: KeyEvent) -> bool {
         _ => return false,
     }
     true
+}
+
+/// Ctrl+E in the task editor: write the editor out as Markdown, hand the
+/// terminal to `$VISUAL`/`$EDITOR`, and read what it saved back into the
+/// editor, which stays open so Ctrl+S still decides. The key handler runs
+/// on the input loop's own task, so nothing else reads the terminal while
+/// the editor has it.
+pub(crate) fn run_external_editor(app: &mut App, terminal: &mut crate::term::Term) {
+    app.tasks.external_edit = false;
+    let path = std::env::temp_dir().join(format!("hal-task-{}.md", std::process::id()));
+    if let Err(e) = std::fs::write(&path, app.tasks.editor.to_markdown()) {
+        app.set_status(format!("editor: write {}: {}", path.display(), e));
+        return;
+    }
+    let editor = std::env::var("VISUAL")
+        .or_else(|_| std::env::var("EDITOR"))
+        .ok()
+        .filter(|e| !e.trim().is_empty())
+        .unwrap_or_else(|| if cfg!(windows) { "notepad" } else { "vi" }.into());
+    let mut words = editor.split_whitespace();
+    let program = words.next().unwrap_or("vi").to_string();
+    let args: Vec<String> = words.map(str::to_string).collect();
+    let wants_mouse = app.wants_mouse();
+    let ran = crate::term::outside(terminal, wants_mouse, || {
+        std::process::Command::new(&program)
+            .args(&args)
+            .arg(&path)
+            .status()
+    });
+    match ran {
+        Ok(Ok(status)) if status.success() => match std::fs::read_to_string(&path) {
+            Ok(text) => {
+                app.tasks.editor.apply_markdown(&text);
+                app.set_status("back from the editor: ctrl+s saves".into());
+            }
+            Err(e) => app.set_status(format!("editor: read back: {}", e)),
+        },
+        Ok(Ok(status)) => app.set_status(format!(
+            "{} exited with {}: kept the popup as it was",
+            program, status
+        )),
+        Ok(Err(e)) => app.set_status(format!("could not run {}: {}", program, e)),
+        Err(e) => app.set_status(format!("terminal: {}", e)),
+    }
+    let _ = std::fs::remove_file(&path);
 }
 
 /// Read the host clipboard and attach its text to the focused card as a

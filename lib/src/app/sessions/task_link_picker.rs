@@ -107,13 +107,10 @@ impl TaskLinkPickerState {
     }
 }
 
-/// A task's display label: its Haiku title when present, else the first
-/// line of the prompt truncated to fit picker rows and group headers.
+/// A task's display label: its name, truncated to fit picker rows and
+/// group headers.
 pub(super) fn task_display_title(task: &TaskState) -> String {
-    task.title
-        .clone()
-        .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| crate::models::first_line_truncated(&task.prompt, 48))
+    crate::models::first_line_truncated(&task.name(), 48)
 }
 
 /// Task-link picker band order: the Tasks-board columns left to right

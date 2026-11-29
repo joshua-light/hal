@@ -112,6 +112,7 @@ pub(crate) const INS: Key = code(KeyCode::Insert);
 pub(crate) const PGUP: Key = code(KeyCode::PageUp);
 pub(crate) const PGDN: Key = code(KeyCode::PageDown);
 pub(crate) const END: Key = code(KeyCode::End);
+pub(crate) const HOME: Key = code(KeyCode::Home);
 pub(crate) const F1: Key = code(KeyCode::F(1));
 pub(crate) const F2: Key = code(KeyCode::F(2));
 pub(crate) const F5: Key = code(KeyCode::F(5));
@@ -397,18 +398,43 @@ pub enum BoardKey {
     PasteNote,
 }
 
+/// The task page's attachments, while the page has the keyboard and the
+/// cursor is on them. Its other fields take the task editor's keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TaskInfoKey {
     Next,
     Prev,
-    PageUp,
-    PageDown,
     Attach,
     PasteNote,
     CopyPath,
     Open,
     Remove,
-    Close,
+}
+
+/// The task editor: a name line, a Markdown description, a files list.
+/// Keys it does not bind are typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorKey {
+    Save,
+    Cancel,
+    NextField,
+    PrevField,
+    /// Open the task in `$EDITOR`.
+    External,
+    Newline,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
+    /// Ten lines up or down.
+    PageUp,
+    PageDown,
+    /// Drop the char before the cursor.
+    Erase,
+    /// Drop the char under it.
+    Delete,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -533,6 +559,7 @@ pub struct Keymaps {
     pub filter_picker: Keymap<FilterKey>,
     pub session_finder: Keymap<FilterKey>,
     pub text_input: Keymap<TextKey>,
+    pub task_editor: Keymap<EditorKey>,
     pub confirm_close: Keymap<ConfirmKey>,
     pub pane: Keymap<PaneKey>,
     pub everywhere: Keymap<AnywhereKey>,
@@ -546,7 +573,7 @@ pub fn keys_for<A: Copy + PartialEq>(map: Keymap<A>, action: A) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) const PLACES: [&str; 18] = [
+pub(crate) const PLACES: [&str; 19] = [
     "global",
     "sessions",
     "board",
@@ -562,6 +589,7 @@ pub(crate) const PLACES: [&str; 18] = [
     "filter_picker",
     "session_finder",
     "text_input",
+    "task_editor",
     "confirm_close",
     "pane",
     "everywhere",
@@ -597,6 +625,7 @@ mod tests {
                 names_of(m.filter_picker),
                 names_of(m.session_finder),
                 names_of(m.text_input),
+                names_of(m.task_editor),
                 names_of(m.confirm_close),
                 names_of(m.pane),
                 names_of(m.everywhere),
@@ -723,6 +752,7 @@ mod tests {
                 ("filter picker", keys_of(m.filter_picker)),
                 ("session finder", keys_of(m.session_finder)),
                 ("text input", keys_of(m.text_input)),
+                ("task editor", keys_of(m.task_editor)),
                 ("confirm close", keys_of(m.confirm_close)),
                 ("pane", keys_of(m.pane)),
             ];

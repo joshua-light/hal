@@ -16,8 +16,11 @@ function) to `hal-new` yourself: until you do, new sessions exit at once.
 
 ![The Tasks tab: To-Do, In Progress, Review and Done, each card showing its agent's state](docs/screenshots/tasks.png)
 
-- **Tasks**: a kanban board (To-Do, In Progress, Review, Done). Hand a card to
-  an agent, approve its plan, attach to its session.
+- **Tasks**: your cards (To-Do, In Progress, Review, Done) in a list, the
+  selected one's page beside it: a name, a Markdown description and its
+  attachments, edited in place. `v` switches to a kanban board. Hand a card
+  to an agent, which gets the whole description; approve its plan, attach to
+  its session.
 - **Sessions**: every agent session in a list, the selected one's tmux pane
   live beside it. A dot shows each session's state: blinking white while it
   works, green when it is done and waits for you, blue when it asks a

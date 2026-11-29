@@ -35,5 +35,5 @@ pub(crate) use list_pickers::{
 };
 pub(crate) use live_tail::render_live_tail;
 pub(crate) use settings::render_settings;
-pub(crate) use task_input::render_task_input;
+pub(crate) use task_input::{field_label, field_rows, render_task_input};
 pub(crate) use tmux_pane::render_tmux_pane;

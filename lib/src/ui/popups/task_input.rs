@@ -1,69 +1,35 @@
-//! The add/rename-task popup and its context box.
+//! The task editor popup: a name line, a Markdown description and a files
+//! list, each with a real cursor.
 
-use super::widgets::{input_line, input_rows, key_footer};
-use crate::app::{App, TaskField};
-use crate::ui::common::{centered_fixed, popup_block, CURSOR};
+use crate::app::{App, EditorField, TextBuffer};
+use crate::keymap;
+use crate::ui::common::{centered_fixed, popup_block};
 use crate::ui::palette::{accent_fg, DIM_TEXT};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Paragraph, Wrap};
+use ratatui::widgets::{Clear, Paragraph};
 use ratatui::Frame;
+use unicode_width::UnicodeWidthChar;
 
-/// The add/rename-task popup. Renaming edits one line; adding shows a second
-/// field under it — the context box, where a pasted spec, stack trace or
-/// ticket lands (see [`App::paste_into_input`]). Tab moves between the two,
-/// enter commits both, esc cancels.
-pub(crate) fn render_task_input(frame: &mut Frame, area: Rect, app: &App) {
-    let renaming = app.tasks.renaming.is_some();
-    let on_context = !renaming && app.tasks.field == TaskField::Context;
+/// Rows the files list may take before it scrolls.
+const FILES_ROWS: usize = 4;
 
-    let desired_w = 70u16.min(area.width);
-    let mut text = app.tasks.input.clone();
-    if !on_context {
-        text.push(CURSOR);
-    }
-    let input = input_line(
-        Span::styled("  + ", Style::default().fg(Color::Green)),
-        text,
-        if on_context {
-            Color::Gray
-        } else {
-            Color::White
-        },
-    );
-    let task_rows = input_rows(&input, desired_w);
-    // Context rows sit inside the borders (2) behind a "  " indent, with two
-    // columns to spare; `context_lines` cuts them to this width.
-    let wrap_width = desired_w.saturating_sub(6) as usize;
-
-    // Everything the popup holds besides the context body: borders, the
-    // blank line above the task line, the task line, the blank + header
-    // above the body, the blank + footer below it. The body takes the rows
-    // the screen has left, so the popup grows with the text instead of
-    // clipping it.
-    let fixed_rows = 7u16.saturating_add(task_rows);
-    let context_budget = area.height.saturating_sub(fixed_rows).max(1) as usize;
-    let context_body = context_lines(&app.tasks.context, on_context, wrap_width, context_budget);
-
-    let desired_h = if renaming {
-        5u16.saturating_add(task_rows)
-    } else {
-        fixed_rows.saturating_add(context_body.len() as u16)
-    }
-    .max(9)
-    .min(area.height);
-    let popup = centered_fixed(area, desired_w, desired_h);
+/// The task editor. Enter breaks a line (on the name it moves to the
+/// description), Tab walks the fields, Ctrl+S saves, Ctrl+E hands the text
+/// to `$EDITOR`, Esc cancels.
+pub(crate) fn render_task_input(frame: &mut Frame, area: Rect, app: &mut App) {
+    let w = area.width.saturating_sub(4).clamp(40, 100).min(area.width);
+    let h = area.height.saturating_sub(4).clamp(14, 40).min(area.height);
+    let popup = centered_fixed(area, w, h);
     frame.render_widget(Clear, popup);
 
-    let (title, hint) = if renaming {
-        (" Rename task ", " edits the text in place ")
-    } else {
-        (
-            " New task ",
-            " lands in To-Do · #tag !1–!4 inline · pasted text becomes context ",
-        )
+    let editor = &app.tasks.editor;
+    let title = match editor.editing.as_deref() {
+        Some(id) => format!(" Edit task · {} ", crate::tasks::store::short_task_id(id)),
+        None => " New task ".to_string(),
     };
+    let keys = keymap::hints(app.keys.maps().task_editor);
     let block = popup_block(Span::styled(
         title,
         Style::default()
@@ -71,305 +37,283 @@ pub(crate) fn render_task_input(frame: &mut Frame, area: Rect, app: &App) {
             .add_modifier(Modifier::BOLD),
     ))
     .title_bottom(Span::styled(
-        hint,
-        Style::default()
-            .fg(Color::DarkGray)
-            .add_modifier(Modifier::ITALIC),
+        format!(" {} ", keys),
+        Style::default().fg(Color::DarkGray),
     ));
-
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
-
-    if inner.height == 0 || inner.width == 0 {
+    // One column of air on each side.
+    let inner = Rect {
+        x: inner.x + 1,
+        width: inner.width.saturating_sub(2),
+        ..inner
+    };
+    if inner.height < 8 || inner.width < 10 {
         return;
     }
+    let width = inner.width as usize;
+    let field = editor.field;
+    let focused = |f: EditorField| field == f;
 
-    let footer = if renaming {
-        key_footer("rename", None)
-    } else {
-        key_footer("add", Some(if on_context { "task" } else { "context" }))
+    let name_hint = match editor.editing {
+        None => "#tag and !1-!4 set tags and priority",
+        Some(_) => "blank shows the description's first line",
     };
+    let (name_rows, name_cursor) = field_rows(
+        &editor.name,
+        focused(EditorField::Name),
+        width,
+        "what to do",
+    );
+    let (desc_rows, desc_cursor) = field_rows(
+        &editor.description,
+        focused(EditorField::Description),
+        width,
+        "the plan, context, acceptance criteria: Markdown",
+    );
+    let (file_rows, file_cursor) = field_rows(
+        &editor.files,
+        focused(EditorField::Files),
+        width,
+        "a path or URL per line",
+    );
 
-    let mut lines = vec![Line::raw(""), input];
-    if !renaming {
+    // Fixed rows: three labels, two gaps, one name row, the files rows.
+    let files_h = file_rows.len().clamp(1, FILES_ROWS);
+    let name_h = 1usize;
+    let fixed = 3 + 2 + name_h + files_h;
+    let desc_h = (inner.height as usize).saturating_sub(fixed).max(1);
+
+    let scroll = &mut app.render.task_editor_scroll;
+    if focused(EditorField::Description) {
+        if desc_cursor < *scroll as usize {
+            *scroll = desc_cursor as u16;
+        } else if desc_cursor >= *scroll as usize + desc_h {
+            *scroll = (desc_cursor + 1 - desc_h) as u16;
+        }
+    }
+    *scroll = (*scroll).min(desc_rows.len().saturating_sub(desc_h) as u16);
+    let desc_top = *scroll as usize;
+
+    let editor = &app.tasks.editor;
+    let attached = match editor.attached {
+        0 => String::new(),
+        1 => "1 attached".into(),
+        n => format!("{} attached", n),
+    };
+    let desc_count = match editor.description.text().lines().count() {
+        0 | 1 => String::new(),
+        n => format!("{} lines", n),
+    };
+    let mut lines: Vec<Line<'static>> = Vec::with_capacity(inner.height as usize);
+    lines.push(field_label("Name", focused(EditorField::Name), name_hint));
+    lines.extend(window(name_rows, name_cursor, name_h));
+    lines.push(Line::raw(""));
+    lines.push(field_label(
+        "Description",
+        focused(EditorField::Description),
+        &desc_count,
+    ));
+    lines.extend(desc_rows.into_iter().skip(desc_top).take(desc_h));
+    while lines.len() < 3 + name_h + desc_h {
         lines.push(Line::raw(""));
-        lines.push(Line::from(Span::styled(
-            format!("  context ({} chars)", app.tasks.context.chars().count()),
-            Style::default()
-                .fg(if on_context { accent_fg() } else { DIM_TEXT })
-                .add_modifier(Modifier::ITALIC),
-        )));
-        lines.extend(context_body);
     }
     lines.push(Line::raw(""));
-    lines.push(footer);
-
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    lines.push(field_label("Files", focused(EditorField::Files), &attached));
+    lines.extend(window(file_rows, file_cursor, files_h));
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
-/// The context box's body, `budget` rows at most. Lines wrap by column, not
-/// by word, so a pasted stack trace keeps its indentation and the row count
-/// matches what the popup's Paragraph will draw. Text that does not fit is
-/// summarised by one marker row: a focused box follows the cursor, so it
-/// keeps the tail and counts the rows above; an unfocused one keeps the head
-/// and counts the rows below. Empty context renders the hint that says what
-/// the field is for.
-fn context_lines(context: &str, focused: bool, width: usize, budget: usize) -> Vec<Line<'static>> {
-    if context.is_empty() {
-        return vec![Line::from(Span::styled(
-            format!(
-                "  {}paste or type anything the agent should know",
-                if focused { CURSOR } else { ' ' }
-            ),
-            Style::default().fg(Color::DarkGray),
-        ))];
-    }
-    let width = width.max(1);
-    let mut rows: Vec<String> = context
-        .lines()
-        .flat_map(|raw| column_rows(raw, width))
-        .collect();
-    // A trailing newline means the next keystroke lands on a fresh row.
-    if context.ends_with('\n') {
-        rows.push(String::new());
-    }
-    if focused {
-        match rows.last_mut() {
-            Some(last) if last.chars().count() < width => last.push(CURSOR),
-            _ => rows.push(CURSOR.to_string()),
-        }
-    }
-
-    let budget = budget.max(1);
-    let marker = if rows.len() > budget {
-        let hidden = rows.len() - (budget - 1);
-        if focused {
-            rows.drain(..hidden);
-            Some((0, format!("  … {} more rows above", hidden)))
-        } else {
-            rows.truncate(budget - 1);
-            Some((rows.len(), format!("  … {} more rows", hidden)))
-        }
+/// A field's label row: the name, bright while the field has the cursor,
+/// then a dim note.
+pub(crate) fn field_label(name: &str, focused: bool, note: &str) -> Line<'static> {
+    let style = if focused {
+        Style::default()
+            .fg(accent_fg())
+            .add_modifier(Modifier::BOLD)
     } else {
-        None
+        Style::default().fg(DIM_TEXT)
     };
-
-    let mut lines: Vec<Line<'static>> = rows
-        .into_iter()
-        .map(|row| {
-            Line::from(Span::styled(
-                format!("  {}", row),
-                Style::default().fg(Color::Rgb(200, 200, 210)),
-            ))
-        })
-        .collect();
-    if let Some((at, text)) = marker {
-        lines.insert(
-            at,
-            Line::from(Span::styled(text, Style::default().fg(Color::DarkGray))),
-        );
+    let mut spans = vec![Span::styled(name.to_string(), style)];
+    if !note.is_empty() {
+        spans.push(Span::styled(
+            format!("  {}", note),
+            Style::default().fg(Color::DarkGray),
+        ));
     }
-    lines
+    Line::from(spans)
 }
 
-/// `raw` cut into rows of at most `width` chars; an empty line is one row.
-fn column_rows(raw: &str, width: usize) -> Vec<String> {
-    let mut chars = raw.chars().peekable();
-    let mut rows = Vec::new();
-    loop {
-        rows.push(chars.by_ref().take(width).collect::<String>());
-        if chars.peek().is_none() {
-            return rows;
+/// `h` rows of `rows` that keep `cursor_row` in view, from the top unless
+/// the cursor is below them.
+fn window(rows: Vec<Line<'static>>, cursor_row: usize, h: usize) -> Vec<Line<'static>> {
+    let top = (cursor_row + 1).saturating_sub(h);
+    rows.into_iter().skip(top).take(h).collect()
+}
+
+/// A field cut into rows `width` columns wide, by column so indentation
+/// survives, with the cursor drawn as a reversed cell when `focused`. An
+/// empty field shows `placeholder`, dim. Returns the rows and the row the
+/// cursor is on.
+pub(crate) fn field_rows(
+    buf: &TextBuffer,
+    focused: bool,
+    width: usize,
+    placeholder: &str,
+) -> (Vec<Line<'static>>, usize) {
+    let text_style = Style::default().fg(Color::Rgb(220, 220, 228));
+    let cursor_style = text_style.add_modifier(Modifier::REVERSED);
+    if buf.text().is_empty() {
+        let mut spans = Vec::new();
+        if focused {
+            spans.push(Span::styled(" ", cursor_style));
         }
+        spans.push(Span::styled(
+            placeholder.to_string(),
+            Style::default().fg(Color::DarkGray),
+        ));
+        return (vec![Line::from(spans)], 0);
+    }
+    let cursor = focused.then_some(buf.cursor());
+    let width = width.max(1);
+    let mut rows: Vec<Line<'static>> = Vec::new();
+    let mut cursor_row = 0;
+    let mut offset = 0;
+    for line in buf.text().split('\n') {
+        let mut row = Row::default();
+        for (i, c) in line.char_indices() {
+            let shown = if c == '\t' { ' ' } else { c };
+            let cw = shown.width().unwrap_or(0);
+            if row.width + cw > width && row.width > 0 {
+                rows.push(row.finish(text_style));
+                row = Row::default();
+            }
+            if cursor == Some(offset + i) {
+                row.flush(text_style);
+                row.spans
+                    .push(Span::styled(shown.to_string(), cursor_style));
+                cursor_row = rows.len();
+            } else {
+                row.buf.push(shown);
+            }
+            row.width += cw;
+        }
+        let end = offset + line.len();
+        if cursor == Some(end) {
+            if row.width + 1 > width && row.width > 0 {
+                rows.push(row.finish(text_style));
+                row = Row::default();
+            }
+            row.flush(text_style);
+            row.spans.push(Span::styled(" ", cursor_style));
+            cursor_row = rows.len();
+        }
+        rows.push(row.finish(text_style));
+        offset = end + 1;
+    }
+    (rows, cursor_row)
+}
+
+/// One display row being built: finished spans plus the plain run after
+/// them.
+#[derive(Default)]
+struct Row {
+    spans: Vec<Span<'static>>,
+    buf: String,
+    width: usize,
+}
+
+impl Row {
+    fn flush(&mut self, style: Style) {
+        if !self.buf.is_empty() {
+            self.spans
+                .push(Span::styled(std::mem::take(&mut self.buf), style));
+        }
+    }
+
+    fn finish(mut self, style: Style) -> Line<'static> {
+        self.flush(style);
+        Line::from(self.spans)
     }
 }
 
 // Unix-only: `with_temp_home` isolates `$HOME` for `App::new()`'s loads.
 #[cfg(all(test, unix))]
 mod task_input_tests {
-    use crate::app::{App, TaskField, View};
+    use super::*;
+    use crate::app::View;
     use crate::test_util::with_temp_home;
     use crate::ui::common::buffer_to_string;
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
 
-    #[test]
-    fn popup_grows_to_fit_long_input_instead_of_clipping() {
-        with_temp_home(|| {
-            let mut app = App::new();
-            // Longer than the fixed 9-row popup could hold once wrapped (>4
-            // rows at the ~64-column text width), so the popup must grow or
-            // the footer hints get pushed out the bottom.
-            let long = "investigate why the orchestrator retry backoff logic \
-                keeps hammering the upstream scheduler after a transient \
-                network partition and document every observed failure mode \
-                plus the exact sequence of reconnect attempts so we can \
-                finally write a deterministic regression test for it";
-            app.tasks.input = long.to_string();
-            app.view = View::TaskInput;
-
-            let backend = TestBackend::new(90, 26);
-            let mut terminal = Terminal::new(backend).expect("terminal");
-            terminal
-                .draw(|f| super::render_task_input(f, f.area(), &app))
-                .expect("render");
-            let rendered = buffer_to_string(terminal.backend().buffer());
-
-            // The tail of the text would vanish first if the input clipped.
-            for word in long.split_whitespace() {
-                assert!(
-                    rendered.contains(word),
-                    "word {:?} should appear in the popup:\n{}",
-                    word,
-                    rendered
-                );
-            }
-            // The footer sits below the input, so it's the first casualty of
-            // a popup that didn't grow.
-            for hint in ["[enter]", "add", "[esc]", "cancel"] {
-                assert!(
-                    rendered.contains(hint),
-                    "footer hint {:?} should stay visible:\n{}",
-                    hint,
-                    rendered
-                );
-            }
-        });
-    }
-
-    #[test]
-    fn wide_char_input_keeps_the_footer() {
-        with_temp_home(|| {
-            let mut app = App::new();
-            let id = app.tasks.board.add("plain").unwrap().unwrap();
-            app.focus_task(&id);
-            assert!(app.enter_task_rename());
-            // 200 CJK chars fill 400 columns: six rows, where a char count
-            // estimates four and the footer falls off the bottom.
-            app.tasks.input = "漢字".repeat(100);
-
-            let rendered = render(&app);
-            assert!(rendered.contains("[esc]"), "footer stays:\n{}", rendered);
-        });
-    }
-
-    fn render(app: &App) -> String {
-        let backend = TestBackend::new(80, 24);
-        let mut terminal = Terminal::new(backend).expect("terminal");
+    fn render(app: &mut App, w: u16, h: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).expect("terminal");
         terminal
-            .draw(|f| super::render_task_input(f, f.area(), app))
+            .draw(|f| render_task_input(f, f.area(), app))
             .expect("render");
         buffer_to_string(terminal.backend().buffer())
     }
 
     #[test]
-    fn add_popup_shows_the_context_box_and_where_the_cursor_is() {
+    fn the_editor_shows_three_fields_and_its_keys() {
         with_temp_home(|| {
             let mut app = App::new();
             app.enter_task_input();
-            app.tasks.input = "fix the parser".into();
             assert_eq!(app.view, View::TaskInput);
-
-            // Empty context: the hint says what the field is for, and the
-            // cursor is still on the task line.
-            let empty = render(&app);
-            assert!(empty.contains("fix the parser▎"), "task line:\n{}", empty);
-            assert!(empty.contains("paste or type anything"), "hint:\n{}", empty);
-
-            // A multi-line paste fills the box and takes the cursor with it.
-            app.paste_into_input("first line\nsecond line");
-            assert_eq!(app.tasks.field, TaskField::Context);
-            let pasted = render(&app);
-            assert!(pasted.contains("first line"), "context:\n{}", pasted);
-            assert!(pasted.contains("second line▎"), "cursor:\n{}", pasted);
-            assert!(
-                !pasted.contains("fix the parser▎"),
-                "cursor moved:\n{}",
-                pasted
-            );
+            let out = render(&mut app, 90, 30);
+            for want in ["New task", "Name", "Description", "Files", "ctrl+s:save"] {
+                assert!(out.contains(want), "{want}:\n{out}");
+            }
         });
     }
 
     #[test]
-    fn a_long_paste_follows_the_cursor_and_counts_the_rest() {
+    fn a_long_description_follows_the_cursor() {
         with_temp_home(|| {
             let mut app = App::new();
             app.enter_task_input();
-            app.tasks.input = "big one".into();
-            // More rows than a 24-row terminal can give the box.
-            let paste: String = (1..=40).map(|n| format!("line {}\n", n)).collect();
-            app.paste_into_input(&paste);
-            assert_eq!(app.tasks.field, TaskField::Context);
+            app.tasks.editor.field = EditorField::Description;
+            let text: String = (1..=60).map(|n| format!("line {}\n", n)).collect();
+            app.tasks.editor.description = TextBuffer::new(text.trim_end());
+            let out = render(&mut app, 80, 24);
+            assert!(out.contains("line 60"), "tail:\n{out}");
+            assert!(!out.contains("line 1 "), "head scrolled away:\n{out}");
+            assert!(out.contains("ctrl+s:save"), "footer stays:\n{out}");
 
-            // Focused: the cursor is at the end, so the tail is what shows.
-            let focused = render(&app);
-            assert!(focused.contains("line 40"), "tail:\n{}", focused);
-            assert!(!focused.contains("line 1 "), "head hidden:\n{}", focused);
-            assert!(
-                focused.contains("more rows above"),
-                "overflow marker:\n{}",
-                focused
-            );
-            assert!(focused.contains("[esc]"), "footer stays:\n{}", focused);
-
-            // Back on the task line the box is a preview, so the head shows.
-            app.tasks.field = TaskField::Text;
-            let unfocused = render(&app);
-            assert!(unfocused.contains("line 1 "), "head:\n{}", unfocused);
-            assert!(
-                !unfocused.contains("line 40"),
-                "tail hidden:\n{}",
-                unfocused
-            );
-            assert!(
-                unfocused.contains("more rows") && !unfocused.contains("above"),
-                "overflow marker:\n{}",
-                unfocused
-            );
+            // Back at the top, the head shows again.
+            for _ in 0..60 {
+                app.tasks.editor.description.up();
+            }
+            let out = render(&mut app, 80, 24);
+            assert!(out.contains("line 1 "), "head:\n{out}");
         });
     }
 
     #[test]
-    fn typed_context_wraps_and_the_popup_grows_to_keep_the_cursor() {
-        with_temp_home(|| {
-            let mut app = App::new();
-            app.enter_task_input();
-            app.tasks.input = "typed".into();
-            app.tasks.field = TaskField::Context;
-            // One long line, as typing produces (enter submits, it does not
-            // break lines): far wider than the box, so it has to wrap.
-            app.tasks.context = "0123456789".repeat(20) + "END";
-
-            let rendered = render(&app);
-            assert!(
-                rendered.contains("END▎"),
-                "cursor on the tail:\n{}",
-                rendered
-            );
-            assert!(
-                !rendered.contains("more rows"),
-                "fits once wrapped, nothing hidden:\n{}",
-                rendered
-            );
-            assert!(rendered.contains("[esc]"), "footer stays:\n{}", rendered);
-        });
+    fn rows_wrap_by_column_and_place_the_cursor() {
+        let mut buf = TextBuffer::new("abcdef\n  gh");
+        buf.home();
+        let (rows, at) = field_rows(&buf, true, 4, "");
+        let text: Vec<String> = rows.iter().map(|r| r.to_string()).collect();
+        assert_eq!(text, ["abcd", "ef", "  gh"]);
+        assert_eq!(at, 2);
+        // At the end of a full row the cursor takes a fresh one.
+        let buf = TextBuffer::new("abcd");
+        let (rows, at) = field_rows(&buf, true, 4, "");
+        assert_eq!((rows.len(), at), (2, 1));
     }
 
     #[test]
-    fn rename_popup_has_no_context_field() {
+    fn editing_titles_the_popup_with_the_card() {
         with_temp_home(|| {
             let mut app = App::new();
             let id = app.tasks.board.add("plain").unwrap().unwrap();
             app.focus_task(&id);
             assert!(app.enter_task_rename());
-
-            let rendered = render(&app);
-            assert!(rendered.contains("plain▎"), "task line:\n{}", rendered);
-            assert!(
-                !rendered.contains("context"),
-                "no context box:\n{}",
-                rendered
-            );
+            let out = render(&mut app, 90, 30);
+            assert!(out.contains("Edit task"), "{out}");
+            assert!(out.contains("plain"), "{out}");
         });
     }
 }

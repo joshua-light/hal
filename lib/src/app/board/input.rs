@@ -1,119 +1,108 @@
-//! The add, rename and tag popups, and bracketed-paste routing into them.
+//! The task editor, the tag popup, and bracketed-paste routing into them.
 
-use super::TaskField;
+use super::{EditorField, TaskEditor};
 use crate::app::{App, View};
 
 impl App {
-    /// Open the add-task popup on the Tasks tab.
+    /// Open the editor on a new card.
     pub fn enter_task_input(&mut self) {
-        self.reset_task_input();
+        self.tasks.editor = TaskEditor::new_task();
+        self.render.task_editor_scroll = 0;
         self.view = View::TaskInput;
     }
 
-    /// `r` on a focused task: reopen the task popup prefilled with the
-    /// current text; Enter commits it in place (id, status and any agent
-    /// binding survive). Returns false when no task is focused.
-    pub fn enter_task_rename(&mut self) -> bool {
+    /// `e` (description) or `r` (name) on a focused card: open the editor
+    /// over it. Saving changes it in place: id, status and any agent
+    /// binding survive. Returns false when no task is focused.
+    pub fn enter_task_edit(&mut self, field: EditorField) -> bool {
         let Some(t) = self.selected_board_task() else {
             return false;
         };
-        let (id, text) = (t.task_id.clone(), t.prompt.clone());
-        self.tasks.renaming = Some(id);
-        self.tasks.input = text;
-        // Rename edits the one line it opened on; existing context lives in
-        // the card's notes, added and removed from the Task Info popup.
-        self.tasks.context.clear();
-        self.tasks.field = TaskField::Text;
+        self.tasks.editor = TaskEditor::edit(t, field);
+        self.render.task_editor_scroll = 0;
         self.view = View::TaskInput;
         true
     }
 
+    /// `r`: the editor with the cursor on the name.
+    pub fn enter_task_rename(&mut self) -> bool {
+        self.enter_task_edit(EditorField::Name)
+    }
+
+    /// Esc: drop the editor.
     pub fn close_task_input(&mut self) {
-        self.reset_task_input();
+        self.tasks.editor = TaskEditor::default();
         self.view = View::Grid;
     }
 
-    fn reset_task_input(&mut self) {
-        self.tasks.input.clear();
-        self.tasks.context.clear();
-        self.tasks.field = TaskField::Text;
-        self.tasks.renaming = None;
+    /// Ctrl+E: hand the editor's text to `$EDITOR` (see
+    /// [`super::TasksView::external_edit`]).
+    pub fn request_external_edit(&mut self) {
+        self.tasks.external_edit = true;
     }
 
-    /// Tab in the add popup: move between the task line and the context box.
-    /// A no-op while renaming, which has no context field.
-    pub fn toggle_task_input_field(&mut self) {
-        if self.tasks.renaming.is_some() {
-            return;
-        }
-        self.tasks.field = match self.tasks.field {
-            TaskField::Text => TaskField::Context,
-            TaskField::Context => TaskField::Text,
-        };
-    }
-
-    /// The add popup's buffer for the focused field, for the key handler to
-    /// push into and pop from.
-    pub fn task_input_buffer(&mut self) -> &mut String {
-        match self.tasks.field {
-            TaskField::Text => &mut self.tasks.input,
-            TaskField::Context => &mut self.tasks.context,
-        }
-    }
-
-    /// Commit the task popup: append to To-Do and move the cursor to the
-    /// new card, or — when renaming — replace the task's text in place.
-    /// Adds run through the quick syntax ([`crate::tasks::parse_quick_add`]):
-    /// `#tag` and `!1`–`!4` tokens set tags/priority without extra
-    /// round-trips through `t` and `1`–`4`. An input that is *only* syntax
-    /// leaves no text, so nothing is added. Returns false when nothing
-    /// changed.
+    /// Commit the editor. A new card lands in To-Do with the cursor on it;
+    /// an edited one changes in place. The name runs through the quick
+    /// syntax on add ([`crate::tasks::parse_quick_add`]): `#tag` and
+    /// `!1`–`!4` set tags and priority. Each line of the files field is
+    /// attached. Returns false when nothing changed.
     pub fn submit_task_input(&mut self) -> bool {
-        let text = std::mem::take(&mut self.tasks.input);
-        let context = std::mem::take(&mut self.tasks.context);
-        self.tasks.field = TaskField::Text;
+        let editor = std::mem::take(&mut self.tasks.editor);
         self.view = View::Grid;
-        if let Some(id) = self.tasks.renaming.take() {
-            return match self.tasks.board.rename(&id, &text) {
-                Ok(changed) => changed,
-                Err(e) => {
-                    self.tasks.record_persistence_error("rename", e);
-                    false
+        let files = editor.file_lines();
+        let (id, changed) = match editor.editing.as_deref() {
+            Some(id) => {
+                let edited =
+                    self.tasks
+                        .board
+                        .edit(id, editor.name.text(), editor.description.text());
+                match edited {
+                    Ok(changed) => (id.to_string(), changed),
+                    Err(e) => {
+                        self.tasks.record_persistence_error("edit", e);
+                        return false;
+                    }
                 }
-            };
-        }
-        let quick = crate::tasks::parse_quick_add(&text);
-        match self.tasks.board.add_configured(
-            &quick.text,
-            quick.tags,
-            quick.priority.unwrap_or_default(),
-        ) {
-            Ok(Some(id)) => {
-                self.attach_task_context(&id, &context);
-                self.focus_task(&id);
-                true
             }
-            Ok(None) => false,
-            Err(e) => {
-                self.tasks.record_persistence_error("add", e);
-                false
+            None => {
+                let quick = crate::tasks::parse_quick_add(editor.name.text());
+                let added = self.tasks.board.add_named(
+                    &quick.text,
+                    editor.description.text(),
+                    quick.tags,
+                    quick.priority.unwrap_or_default(),
+                );
+                match added {
+                    Ok(Some(id)) => (id, true),
+                    Ok(None) => return false,
+                    Err(e) => {
+                        self.tasks.record_persistence_error("add", e);
+                        return false;
+                    }
+                }
             }
-        }
+        };
+        let attached = self.attach_task_files(&id, &files);
+        self.focus_task(&id);
+        changed || attached
     }
 
-    /// Store the add popup's context box on the freshly created task as its
-    /// first `note` attachment, the same shape `p` and the attach popup
-    /// produce. So a card has one kind of extra text, and the agent spawned
-    /// by `s` reads it (see [`planning_prompt`](super::assign::planning_prompt)).
-    /// Empty context attaches nothing.
-    fn attach_task_context(&mut self, id: &str, context: &str) {
-        if context.trim().is_empty() {
-            return;
+    /// Attach each path or URL from the editor's files field. A line that
+    /// fails is reported and the rest still go. Returns whether any landed.
+    fn attach_task_files(&mut self, id: &str, files: &[String]) -> bool {
+        let mut any = false;
+        for raw in files {
+            match crate::ops::task::task_artifact_add(id, raw, None, None, false) {
+                Ok(state) => {
+                    self.tasks.board.adopt(state);
+                    any = true;
+                }
+                Err(e) => self
+                    .tasks
+                    .record_persistence_error(&format!("attach {}", raw), e),
+            }
         }
-        match crate::ops::task::task_artifact_add_text(id, context, "typed") {
-            Ok(state) => self.tasks.board.adopt(state),
-            Err(e) => self.tasks.record_persistence_error("context attach", e),
-        }
+        any
     }
 
     /// `t` on a focused task: open the inline tag editor prefilled with the
@@ -159,39 +148,23 @@ impl App {
         true
     }
 
-    /// Route a bracketed-paste burst into whichever task input is active
-    /// (add/rename, tags, attach — they share one buffer). Newlines fold into
-    /// spaces, other control characters are dropped. Returns false when the
-    /// active view has no such input, so the caller ignores the paste like
-    /// before.
-    ///
-    /// The add popup is the exception: a paste that carries newlines is
-    /// context, not a task line, so it lands verbatim in the context box and
-    /// takes the cursor with it. A single-line paste goes to whichever field
-    /// is focused.
+    /// Route a bracketed-paste burst into whichever task input is active.
+    /// The editor keeps line breaks (see [`TaskEditor::paste`]); the
+    /// one-line popups (tags, attach) fold them into spaces and drop other
+    /// control characters. Returns false when the active view has no such
+    /// input, so the caller ignores the paste like before.
     pub fn paste_into_input(&mut self, text: &str) -> bool {
         if let (View::Settings, Some(buf)) = (&self.view, self.settings.editing.as_mut()) {
             buf.extend(text.chars().filter(|c| !c.is_control()));
             return true;
         }
         match self.view {
-            View::TaskInput | View::TaskTags | View::TaskAttachInput => {}
-            _ => return false,
-        }
-        let multiline = text.contains('\n') || text.contains('\r');
-        if self.view == View::TaskInput && self.tasks.renaming.is_none() {
-            if multiline {
-                self.tasks.field = TaskField::Context;
+            View::TaskInput => {
+                self.tasks.editor.paste(text);
+                return true;
             }
-            let buf = self.task_input_buffer();
-            let keep = |c: &char| !c.is_control() || (multiline && matches!(c, '\n' | '\t'));
-            buf.extend(
-                text.replace("\r\n", "\n")
-                    .replace('\r', "\n")
-                    .chars()
-                    .filter(keep),
-            );
-            return true;
+            View::TaskTags | View::TaskAttachInput => {}
+            _ => return false,
         }
         for ch in text.chars() {
             if ch == '\n' || ch == '\r' {
@@ -207,166 +180,125 @@ impl App {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::app::board::assign::planning_prompt;
+    use crate::app::TextBuffer;
     use crate::tasks::store::{TaskPriority, TaskStatus};
     use crate::test_util::with_temp_home;
 
+    fn type_into(app: &mut App, name: &str, description: &str) {
+        app.tasks.editor.name = TextBuffer::new(name);
+        app.tasks.editor.description = TextBuffer::new(description);
+    }
+
     #[test]
-    fn rename_prefills_commits_in_place_and_empty_keeps_text() {
+    fn a_name_and_a_description_make_one_card() {
         with_temp_home(|| {
             let mut app = App::new();
-            // Nothing focused: refuse instead of opening an empty popup.
-            assert!(!app.enter_task_rename());
-
-            let id = app.tasks.board.add("old text").unwrap().unwrap();
-            app.focus_task(&id);
-            assert!(app.enter_task_rename());
-            assert_eq!(app.view, View::TaskInput);
-            assert_eq!(app.tasks.input, "old text");
-
-            app.tasks.input = "new text".into();
+            app.enter_task_input();
+            type_into(&mut app, "Rate limiter #api !1", "# Plan\n\n- token bucket");
             assert!(app.submit_task_input());
-            assert_eq!(app.tasks.board.get(&id).unwrap().prompt, "new text");
+            let t = app.selected_board_task().unwrap();
+            assert_eq!(t.title.as_deref(), Some("Rate limiter"));
+            assert_eq!(t.prompt, "# Plan\n\n- token bucket");
+            assert_eq!(t.tags, vec!["api"]);
+            assert_eq!(t.priority, TaskPriority::P1);
             assert_eq!(app.view, View::Grid);
-            assert!(app.tasks.renaming.is_none());
-
-            // A whitespace-only commit must not wipe the task.
-            assert!(app.enter_task_rename());
-            app.tasks.input = "   ".into();
-            assert!(!app.submit_task_input());
-            assert_eq!(app.tasks.board.get(&id).unwrap().prompt, "new text");
         });
     }
 
     #[test]
-    fn rename_does_not_touch_status_or_binding() {
+    fn a_name_alone_is_the_description() {
         with_temp_home(|| {
             let mut app = App::new();
+            app.enter_task_input();
+            type_into(&mut app, "fix the parser #bug", "");
+            assert!(app.submit_task_input());
+            let t = app.selected_board_task().unwrap();
+            assert_eq!(
+                (t.title.as_deref(), t.prompt.as_str()),
+                (None, "fix the parser")
+            );
+        });
+    }
+
+    #[test]
+    fn syntax_only_input_adds_nothing() {
+        with_temp_home(|| {
+            let mut app = App::new();
+            app.enter_task_input();
+            type_into(&mut app, "#bug !1", "  \n");
+            assert!(!app.submit_task_input());
+            assert!(app.tasks.board.tasks().is_empty());
+        });
+    }
+
+    #[test]
+    fn editing_keeps_status_binding_and_literal_hashes() {
+        with_temp_home(|| {
+            let mut app = App::new();
+            assert!(!app.enter_task_rename(), "nothing focused");
             let id = app.tasks.board.add("t").unwrap().unwrap();
             app.tasks
                 .board
                 .assign(&id, "/tmp/proj", "claude", "mux-1")
                 .unwrap();
             app.focus_task(&id);
-            assert!(app.enter_task_rename());
-            app.tasks.input = "sharper wording".into();
+            assert!(app.enter_task_edit(EditorField::Description));
+            assert_eq!(app.tasks.editor.name.text(), "");
+            assert_eq!(app.tasks.editor.description.text(), "t");
+            type_into(&mut app, "Named #hash", "longer\nplan");
             assert!(app.submit_task_input());
             let t = app.tasks.board.get(&id).unwrap();
-            assert_eq!(t.prompt, "sharper wording");
+            assert_eq!(t.title.as_deref(), Some("Named #hash"));
+            assert_eq!(t.prompt, "longer\nplan");
             assert_eq!(t.status, TaskStatus::Planning);
             assert_eq!(t.tmux.as_deref(), Some("mux-1"));
+
+            // Blank both: refuse rather than wipe the card.
+            assert!(app.enter_task_rename());
+            type_into(&mut app, " ", " ");
+            assert!(!app.submit_task_input());
+            assert_eq!(app.tasks.board.get(&id).unwrap().prompt, "longer\nplan");
         });
     }
 
     #[test]
-    fn add_popup_parses_tags_and_priority_inline() {
+    fn files_lines_are_attached_on_save() {
         with_temp_home(|| {
             let mut app = App::new();
             app.enter_task_input();
-            app.tasks.input = "fix the parser #bug #api !1".into();
+            type_into(&mut app, "with links", "");
+            app.tasks.editor.files =
+                TextBuffer::new("https://example.com/a\n\nhttps://example.com/b\n");
             assert!(app.submit_task_input());
             let t = app.selected_board_task().unwrap();
-            assert_eq!(t.prompt, "fix the parser");
-            assert_eq!(t.tags, vec!["bug", "api"]);
-            assert_eq!(t.priority, TaskPriority::P1);
+            let paths: Vec<_> = t.artifacts.iter().map(|a| a.path.as_str()).collect();
+            assert_eq!(paths, ["https://example.com/a", "https://example.com/b"]);
         });
     }
 
     #[test]
-    fn syntax_only_input_adds_nothing_and_rename_is_verbatim() {
+    fn a_multiline_paste_lands_in_the_description() {
         with_temp_home(|| {
             let mut app = App::new();
             app.enter_task_input();
-            app.tasks.input = "#bug !1".into();
-            assert!(!app.submit_task_input());
-            assert!(app.tasks.board.tasks().is_empty());
-
-            // Rename keeps the syntax as literal text — the sugar is
-            // add-only, so hashes in existing task text survive edits.
-            let id = app.tasks.board.add("plain").unwrap().unwrap();
-            app.focus_task(&id);
-            assert!(app.enter_task_rename());
-            app.tasks.input = "now with #hash !1".into();
-            assert!(app.submit_task_input());
-            let t = app.tasks.board.get(&id).unwrap();
-            assert_eq!(t.prompt, "now with #hash !1");
-            assert!(t.tags.is_empty());
-        });
-    }
-
-    #[test]
-    fn multiline_paste_lands_in_the_context_field() {
-        with_temp_home(|| {
-            let mut app = App::new();
-            app.enter_task_input();
-            app.tasks.input = "fix the parser".into();
+            app.tasks.editor.name = TextBuffer::new("fix the parser");
             assert!(app.paste_into_input("line one\r\nline two"));
-            // The task line is untouched and the cursor moved with the
-            // paste, so the next keystroke keeps editing the context.
-            assert_eq!(app.tasks.input, "fix the parser");
-            assert_eq!(app.tasks.context, "line one\nline two");
-            assert_eq!(app.tasks.field, TaskField::Context);
-
-            // A single-line paste follows the focus instead.
-            assert!(app.paste_into_input(" tail"));
-            assert_eq!(app.tasks.context, "line one\nline two tail");
-            app.toggle_task_input_field();
-            assert!(app.paste_into_input(" now"));
-            assert_eq!(app.tasks.input, "fix the parser now");
+            assert_eq!(app.tasks.editor.name.text(), "fix the parser");
+            assert_eq!(app.tasks.editor.description.text(), "line one\nline two");
+            assert_eq!(app.tasks.editor.field, EditorField::Description);
         });
     }
 
     #[test]
-    fn renaming_still_flattens_a_multiline_paste() {
+    fn the_tag_popup_still_flattens_a_multiline_paste() {
         with_temp_home(|| {
             let mut app = App::new();
             let id = app.tasks.board.add("plain").unwrap().unwrap();
             app.focus_task(&id);
-            assert!(app.enter_task_rename());
+            assert!(app.enter_task_tags());
             app.tasks.input.clear();
             assert!(app.paste_into_input("one\ntwo"));
             assert_eq!(app.tasks.input, "one two");
-            assert!(app.tasks.context.is_empty());
-        });
-    }
-
-    #[test]
-    fn submitted_context_becomes_the_task_first_note() {
-        with_temp_home(|| {
-            let mut app = App::new();
-            app.enter_task_input();
-            app.tasks.input = "fix the parser #bug".into();
-            app.tasks.context = "repro:\n  hal task create".into();
-            assert!(app.submit_task_input());
-
-            let t = app.selected_board_task().unwrap().clone();
-            assert_eq!(t.prompt, "fix the parser");
-            assert_eq!(t.artifacts.len(), 1);
-            assert_eq!(t.artifacts[0].kind, "note");
-            assert_eq!(t.artifacts[0].original, "typed");
-            let stored = std::fs::read_to_string(&t.artifacts[0].path).unwrap();
-            assert_eq!(stored, "repro:\n  hal task create");
-
-            // The note reaches the agent the card is later assigned to.
-            let prompt = planning_prompt(&t);
-            assert!(prompt.contains("hal task create"), "prompt: {prompt}");
-
-            // And the popup opens clean next time.
-            app.enter_task_input();
-            assert!(app.tasks.context.is_empty());
-            assert_eq!(app.tasks.field, TaskField::Text);
-        });
-    }
-
-    #[test]
-    fn empty_context_attaches_nothing() {
-        with_temp_home(|| {
-            let mut app = App::new();
-            app.enter_task_input();
-            app.tasks.input = "no extras".into();
-            app.tasks.context = "   \n".into();
-            assert!(app.submit_task_input());
-            assert!(app.selected_board_task().unwrap().artifacts.is_empty());
         });
     }
 }

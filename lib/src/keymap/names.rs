@@ -89,6 +89,8 @@ impl Action for BoardKey {
             T::OpenTags => "tags",
             T::OpenKindPicker => "kind",
             T::OpenRename => "rename",
+            T::OpenEdit => "edit",
+            T::ToggleLayout => "layout",
             T::OpenAttachInput { from_info: false } => "attach",
             T::DeleteSelected => "delete",
             T::UndoDelete => "undo",
@@ -129,14 +131,12 @@ impl Action for TaskInfoKey {
         match self {
             TaskInfoKey::Next => "next",
             TaskInfoKey::Prev => "prev",
-            TaskInfoKey::PageUp => "page_up",
-            TaskInfoKey::PageDown => "page_down",
+
             TaskInfoKey::Attach => "attach",
             TaskInfoKey::PasteNote => "paste_note",
             TaskInfoKey::CopyPath => "copy_path",
             TaskInfoKey::Open => "open",
             TaskInfoKey::Remove => "remove",
-            TaskInfoKey::Close => "close",
         }
     }
 }
@@ -226,6 +226,29 @@ impl Action for TextKey {
             TextKey::Cancel => "cancel",
             TextKey::Erase => "erase",
             TextKey::Switch => "switch",
+        }
+    }
+}
+
+impl Action for EditorKey {
+    fn name(self) -> &'static str {
+        match self {
+            EditorKey::Save => "save",
+            EditorKey::Cancel => "cancel",
+            EditorKey::NextField => "next_field",
+            EditorKey::PrevField => "prev_field",
+            EditorKey::External => "external_editor",
+            EditorKey::Newline => "newline",
+            EditorKey::Left => "left",
+            EditorKey::Right => "right",
+            EditorKey::Up => "up",
+            EditorKey::Down => "down",
+            EditorKey::Home => "home",
+            EditorKey::End => "end",
+            EditorKey::PageUp => "page_up",
+            EditorKey::PageDown => "page_down",
+            EditorKey::Erase => "erase",
+            EditorKey::Delete => "delete",
         }
     }
 }

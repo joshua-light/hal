@@ -70,15 +70,22 @@ pub(super) fn render_task_card(
     if !badges.is_empty() {
         block = block.title(Line::from(badges).alignment(Alignment::Left));
     }
+    // The bottom border carries the facts: state and place on the left,
+    // cost and attachments on the right. The body keeps one row for the
+    // name.
+    let (left, right) = bottom_border(t, status, sessions_by_tmux, now_secs);
+    block = block.title_bottom(Line::from(left).alignment(Alignment::Left));
+    if !right.is_empty() {
+        block = block.title_bottom(Line::from(right).alignment(Alignment::Right));
+    }
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.width == 0 || inner.height == 0 {
         return;
     }
 
-    let done = status == TaskStatus::Done;
-    let text_style = if done {
-        Style::default().fg(DIM_TEXT).add_modifier(Modifier::ITALIC)
+    let text_style = if status == TaskStatus::Done {
+        Style::default().fg(DIM_TEXT)
     } else if selected {
         Style::default()
             .fg(Color::White)
@@ -86,142 +93,98 @@ pub(super) fn render_task_card(
     } else {
         Style::default().fg(Color::Rgb(200, 200, 210))
     };
-
-    let stats_rows = usize::from(done);
-    let text_rows = (inner.height as usize)
-        .saturating_sub(1 + stats_rows)
-        .max(1);
-    let mut lines: Vec<Line> = wrap_text(&t.prompt, inner.width as usize)
+    let lines: Vec<Line> = wrap_text(&t.name(), inner.width as usize)
         .into_iter()
-        .take(text_rows)
+        .take(inner.height as usize)
         .map(|seg| Line::from(Span::styled(seg, text_style)))
         .collect();
-
-    // Pin the meta row to the card's bottom edge so short and wrapped texts
-    // produce the same silhouette.
-    while lines.len() < text_rows {
-        lines.push(Line::raw(""));
-    }
-    if done {
-        let label = t
-            .stats
-            .as_ref()
-            .map(|stats| stats.compact())
-            .unwrap_or_else(|| "Stats unavailable".into());
-        lines.push(Line::from(Span::styled(
-            label,
-            Style::default().fg(META_GRAY),
-        )));
-    }
-    lines.push(meta_line(t, status, sessions_by_tmux, now_secs));
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-/// One row of facts the column/border can't already say: how old the task
-/// is, and — once an agent is bound — who runs it, where, and what state the
-/// session is in right now.
-fn meta_line(
+/// The bottom border's two runs. Left: the agent's state as a glyph alone
+/// (its colour says the rest; the task page spells it out), the folder it
+/// runs in, and the card's age. Right: a Done card's cost and the
+/// attachment count. Each run carries its own padding.
+fn bottom_border(
     t: &TaskState,
     status: TaskStatus,
     sessions_by_tmux: &HashMap<&str, &SessionInfo>,
     now_secs: u64,
-) -> Line<'static> {
-    let age_style = Style::default().fg(META_GRAY);
-    // Attachment chip: rendered at the end of either branch so a card with
-    // reference docs is recognizable from the board.
-    let clip = (!t.artifacts.is_empty())
-        .then(|| Span::styled(format!("  📎{}", t.artifacts.len()), age_style));
-    if status == TaskStatus::Done {
-        let when = t.done_at.unwrap_or(t.created_at);
-        let mut spans = vec![Span::styled(
-            format!("✓ {}", ago(now_secs, when)),
-            age_style,
-        )];
-        // A done task that ran through an agent keeps its transcript — `f`
-        // still opens/resumes it — so say who ran it and where. Marking done
-        // closes the live session, but one can outlive that (close failed,
-        // board edited by hand), so a survivor still gets the brighter dot.
-        if t.tmux.is_some() || t.session_id.is_some() {
-            let agent = t.agent_id.as_deref().unwrap_or("agent");
-            spans.push(Span::styled(format!("  󰚩 {}", agent), age_style));
-            if let Some(dir) = t.cwd.as_deref().map(dir_basename) {
-                spans.push(Span::styled(format!(" · {}", dir), age_style));
-            }
-            if t.tmux
-                .as_deref()
-                .is_some_and(|n| sessions_by_tmux.contains_key(n))
-            {
-                spans.push(Span::styled(
-                    "  ● live",
-                    Style::default().fg(Color::LightGreen),
-                ));
-            }
-        }
-        spans.extend(clip);
-        return Line::from(spans);
-    }
-
-    let mut spans: Vec<Span> = Vec::new();
-    if let Some(tmux) = t.tmux.as_deref() {
-        let (glyph, label, color) = match sessions_by_tmux.get(tmux) {
-            Some(s) => match s.state {
-                SessionState::Processing => ("⟳", "working", Color::LightYellow),
-                SessionState::WaitingForInput | SessionState::Question => {
-                    ("󰂞", "needs input", Color::Yellow)
-                }
-                // An idle planning agent has finished its turn — the plan is
-                // sitting in the transcript waiting for a verdict. Keyed off
-                // the card's own status so it still reads "plan ready" when a
-                // Planning card is folded into a hidden-Planning In Progress
-                // column.
-                SessionState::Idle if t.status == TaskStatus::Planning => {
-                    ("●", "plan ready", Color::LightGreen)
-                }
-                // An idle implementation agent may be stalled; explicit
-                // activity records below identify completed work.
-                SessionState::Idle if t.status == TaskStatus::Running => {
-                    ("●", "idle — check progress", Color::LightCyan)
-                }
-                SessionState::Idle => ("●", "idle", Color::LightGreen),
-                // App-synthesized spawn placeholder; task-linked sessions come
-                // from the scanner so this arm is exhaustiveness-only.
-                SessionState::Starting => ("◌", "starting…", DOT_IDLE),
-                SessionState::Inactive => ("○", "inactive", DOT_IDLE),
-            },
-            // Spawned but not scanned yet, or the tmux died. With a resolved
-            // session id `f` resumes; before resolution it can only hint.
-            None if t.session_id.is_some() => ("○", "gone — f resumes", DOT_IDLE),
-            None => ("○", "starting…", DOT_IDLE),
-        };
-        // What the card itself records outranks what the session looks like:
-        // an open question is not idle (it reads as `starting…` forever
-        // otherwise), and a session that has opened a PR is not asking for
-        // input even when its pane sits at a prompt — the distinction the
-        // Review column is drawn along, carried onto the card in the
-        // column's own glyph and hue.
-        let activity = crate::tasks::activity::label(&t.task_id);
-        let (glyph, color) = match activity.as_ref().map(|item| item.errand) {
-            Some(Errand::Answer) => (glyph, Color::Yellow),
-            Some(Errand::Review) => crate::ui::common::task_status_meta(TaskStatus::Review),
-            _ => (glyph, color),
-        };
-        spans.push(Span::styled(
-            format!(
-                "{} {}",
-                glyph,
-                activity.as_ref().map_or(label, |item| item.text.as_str())
-            ),
+) -> (Vec<Span<'static>>, Vec<Span<'static>>) {
+    let meta = Style::default().fg(META_GRAY);
+    let mut left = vec![Span::raw(" ")];
+    if let Some((glyph, color)) = state_glyph(t, status, sessions_by_tmux) {
+        left.push(Span::styled(
+            format!("{} ", glyph),
             Style::default().fg(color),
         ));
-        if let Some(dir) = t.cwd.as_deref().map(dir_basename) {
-            spans.push(Span::styled("  ", age_style));
-            spans.push(Span::styled(dir, Style::default().fg(accent_fg())));
-        }
-        spans.push(Span::styled("  ", age_style));
     }
-    spans.push(Span::styled(ago(now_secs, t.created_at), age_style));
-    spans.extend(clip);
-    Line::from(spans)
+    if let Some(dir) = t.cwd.as_deref().map(dir_basename) {
+        left.push(Span::styled(dir, Style::default().fg(accent_fg())));
+        left.push(Span::styled(" · ", meta));
+    }
+    let when = match status {
+        TaskStatus::Done => t.done_at.unwrap_or(t.created_at),
+        _ => t.created_at,
+    };
+    left.push(Span::styled(format!("{} ", ago(now_secs, when)), meta));
+
+    let mut right = Vec::new();
+    if status == TaskStatus::Done {
+        if let Some(stats) = t.stats.as_ref() {
+            right.push(Span::styled(format!(" {} ", stats.cost_label()), meta));
+        }
+    }
+    if !t.artifacts.is_empty() {
+        right.push(Span::styled(format!(" 📎{} ", t.artifacts.len()), meta));
+    }
+    (left, right)
+}
+
+/// The agent's state as one glyph and its colour, or `None` for a card no
+/// agent has touched. What the card itself records outranks what the
+/// session looks like: an open question is not idle, and a session that
+/// opened a PR is not asking for input even when its pane sits at a prompt.
+pub(super) fn state_glyph(
+    t: &TaskState,
+    status: TaskStatus,
+    sessions_by_tmux: &HashMap<&str, &SessionInfo>,
+) -> Option<(&'static str, Color)> {
+    if status == TaskStatus::Done {
+        // A done card's session normally closed with it; one that outlived
+        // that (close failed, board edited by hand) still shows live.
+        let live = t
+            .tmux
+            .as_deref()
+            .is_some_and(|n| sessions_by_tmux.contains_key(n));
+        return Some(match live {
+            true => ("●", Color::LightGreen),
+            false => ("✓", META_GRAY),
+        });
+    }
+    let tmux = t.tmux.as_deref()?;
+    let (glyph, color) = match sessions_by_tmux.get(tmux) {
+        Some(s) => match s.state {
+            SessionState::Processing => ("⟳", Color::LightYellow),
+            SessionState::WaitingForInput | SessionState::Question => ("󰂞", Color::Yellow),
+            // An idle planning agent has a plan waiting for a verdict;
+            // keyed off the card's own status so it still reads that way
+            // folded into a hidden-Planning In Progress column.
+            SessionState::Idle if t.status == TaskStatus::Planning => ("●", Color::LightGreen),
+            SessionState::Idle if t.status == TaskStatus::Running => ("●", Color::LightCyan),
+            SessionState::Idle => ("●", Color::LightGreen),
+            SessionState::Starting => ("◌", DOT_IDLE),
+            SessionState::Inactive => ("○", DOT_IDLE),
+        },
+        // Spawned but not scanned yet, or the tmux died.
+        None => ("○", DOT_IDLE),
+    };
+    let activity = crate::tasks::activity::label(&t.task_id);
+    Some(match activity.map(|item| item.errand) {
+        Some(Errand::Answer) => ("󰂞", Color::Yellow),
+        Some(Errand::Review) => crate::ui::common::task_status_meta(TaskStatus::Review),
+        _ => (glyph, color),
+    })
 }
 
 /// The left-border kind chip (` tps `) when the card has a kind and it fits
@@ -300,7 +263,7 @@ mod tests {
     /// Render an arbitrary card (wide enough for badges) and return its buffer.
     fn render_card(t: &TaskState) -> ratatui::buffer::Buffer {
         let sessions = HashMap::new();
-        let backend = TestBackend::new(28, 5);
+        let backend = TestBackend::new(28, 3);
         let mut terminal = Terminal::new(backend).expect("terminal");
         terminal
             .draw(|f| {
@@ -426,7 +389,7 @@ mod tests {
             estimated: true,
             ..Default::default()
         });
-        let mut terminal = Terminal::new(TestBackend::new(44, 5)).unwrap();
+        let mut terminal = Terminal::new(TestBackend::new(44, 3)).unwrap();
         terminal
             .draw(|frame| {
                 render_task_card(
@@ -448,7 +411,7 @@ mod tests {
             .iter()
             .map(|c| c.symbol())
             .collect();
-        assert!(text.contains("123.0K tokens · ~$0.2500"), "{text}");
+        assert!(text.contains("~$0.2500"), "{text}");
     }
 
     fn idle_session(tmux: &str) -> SessionInfo {
@@ -461,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn idle_agent_badge_depends_on_card_status() {
+    fn idle_agent_glyph_depends_on_card_status() {
         // The same idle session reads differently by phase: a Planning card
         // has a plan waiting, an In Progress card an implementation.
         let session = idle_session("mux-1");
@@ -470,12 +433,36 @@ mod tests {
         t.tmux = Some("mux-1".into());
 
         t.status = TaskStatus::Planning;
-        let line = meta_line(&t, t.status, &sessions, 1_000).to_string();
-        assert!(line.contains("plan ready"), "line: {line}");
-
+        assert_eq!(
+            state_glyph(&t, t.status, &sessions),
+            Some(("●", Color::LightGreen))
+        );
         t.status = TaskStatus::Running;
-        let line = meta_line(&t, t.status, &sessions, 1_000).to_string();
-        assert!(line.contains("idle — check progress"), "line: {line}");
+        assert_eq!(
+            state_glyph(&t, t.status, &sessions),
+            Some(("●", Color::LightCyan))
+        );
+        // No agent, no glyph.
+        t.tmux = None;
+        assert_eq!(state_glyph(&t, t.status, &sessions), None);
+    }
+
+    /// The state is a glyph alone: no words on the border.
+    #[test]
+    fn the_border_names_no_state() {
+        let session = SessionInfo {
+            state: SessionState::Processing,
+            ..idle_session("mux-1")
+        };
+        let sessions: HashMap<&str, &SessionInfo> = [("mux-1", &session)].into();
+        let mut t = card(TaskPriority::P3);
+        t.status = TaskStatus::Running;
+        t.tmux = Some("mux-1".into());
+        t.cwd = Some("/home/me/hal".into());
+        let (left, _) = bottom_border(&t, t.status, &sessions, 1_000);
+        let text: String = left.iter().map(|s| s.content.as_ref()).collect();
+        assert!(text.starts_with(" ⟳ hal · "), "{text}");
+        assert!(!text.contains("working"), "{text}");
     }
 
     /// The reading the Review column exists for: a session that opened a PR
@@ -495,11 +482,21 @@ mod tests {
             let mut session = idle_session("mux-pr");
             session.state = SessionState::WaitingForInput;
             let sessions: HashMap<&str, &SessionInfo> = [("mux-pr", &session)].into();
-
-            let line = meta_line(&t, t.status, &sessions, 1_000).to_string();
-            assert!(line.contains("PR ready: sample-project#42"), "line: {line}");
-            assert!(!line.contains("needs input"), "line: {line}");
+            assert_eq!(
+                state_glyph(&t, t.status, &sessions),
+                Some(crate::ui::common::task_status_meta(TaskStatus::Review))
+            );
         });
+    }
+
+    #[test]
+    fn the_body_shows_the_name() {
+        let mut t = card(TaskPriority::P3);
+        t.prompt = "# Plan\n\n- long description".into();
+        t.title = Some("Rate limiter".into());
+        let painted = buffer_to_string(&render_card(&t));
+        assert!(painted.contains("Rate limiter"), "{painted}");
+        assert!(!painted.contains("long description"), "{painted}");
     }
 
     #[test]

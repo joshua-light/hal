@@ -10,8 +10,9 @@
 //! that wants a reading is never mistaken for one that wants an answer.
 //!
 //! - `column`: one board column and its scroll window
-//! - `card`: one task card and its meta row
-//! - `info`: the Task Info popup
+//! - `card`: one task card and its border facts
+//! - `page`: the split, the default layout: a list of every card and the
+//!   selected one's page, edited in place after `f`
 
 use crate::app::{visible_task_columns, App, Targets, View};
 use crate::models;
@@ -27,13 +28,15 @@ use ratatui::Frame;
 
 mod card;
 mod column;
-mod info;
-
-pub(crate) use info::render_task_info;
+mod page;
 
 pub fn render_tasks_body(frame: &mut Frame, area: Rect, app: &mut App) {
     app.render.task_columns.clear();
     app.render.task_cards.clear();
+    if app.tasks.layout == crate::app::TasksLayout::Split {
+        page::render_task_page(frame, area, app);
+        return;
+    }
     if area.height < 3 || area.width < 30 {
         let hint = Paragraph::new("(terminal too narrow — resize or switch to Sessions)")
             .alignment(Alignment::Center)
@@ -191,6 +194,7 @@ mod tests {
     fn the_board_records_its_columns_and_cards() {
         crate::test_util::with_temp_home(|| {
             let mut app = App::new();
+            app.tasks.layout = crate::app::TasksLayout::Board;
             app.tasks.board.add("first").unwrap();
             app.tasks.board.add("second").unwrap();
             let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("terminal");

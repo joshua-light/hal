@@ -309,7 +309,7 @@ mod tests {
             let mut board = crate::tasks::PersonalBoard::load_result().unwrap();
             let filed = board.add("polish it").unwrap().unwrap();
             crate::tasks::store::set_task_title(&filed, "Polish: The PR").unwrap();
-            let hand_made = board.add("do  the\nthing").unwrap().unwrap();
+            let hand_made = board.add("do  the thing\nand more").unwrap().unwrap();
 
             assert_eq!(
                 session_title(&filed, Some("Task: Given")).as_deref(),

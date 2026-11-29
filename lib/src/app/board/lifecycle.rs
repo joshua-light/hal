@@ -9,9 +9,9 @@ use crate::tasks::store::{TaskPriority, TaskState, TaskStatus};
 /// "proceed" means.
 pub const PROCEED_PROMPT: &str = "Proceed with the implementation.";
 
-/// A card's prompt as quoted in status lines.
+/// A card's name as quoted in status lines.
 fn card_preview(t: &TaskState) -> String {
-    crate::models::first_line_truncated(&t.prompt, 32)
+    crate::models::first_line_truncated(&t.name(), 32)
 }
 
 impl App {

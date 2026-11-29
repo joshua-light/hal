@@ -74,7 +74,7 @@ pub fn target(link: &Link, agent: Option<&str>) -> Result<LinkTarget, OpError> {
             Ok(LinkTarget {
                 cwd,
                 title: card.session_title(),
-                prompt: task.prompt(&card.prompt),
+                prompt: task.prompt(&crate::tasks::brief(&card)),
                 agent_id,
                 agent,
                 card: Some(card),
@@ -326,9 +326,15 @@ mod tests {
                 .expect("parse");
             let target = target(&link, Some("claude")).expect("target");
             assert_eq!(target.cwd, dir);
+            // The brief follows the command: the description, then where
+            // the card's files are.
+            let md = crate::tasks::store::task_md_file("tk-1").unwrap();
             assert_eq!(
                 target.prompt,
-                "/task --task tk-1 --kind basic Semantic Linter"
+                format!(
+                    "/task --task tk-1 --kind basic Semantic Linter\n\nTask file: {}",
+                    md.display()
+                )
             );
             assert_eq!(target.title, "Task: Semantic Linter");
         });
@@ -365,9 +371,17 @@ mod tests {
 
             crate::ops::task::task_artifact_add_text(&id, "Problem: …", "cli").expect("note");
             let target = target(&link, Some("claude")).expect("target");
-            assert_eq!(
-                target.prompt,
-                "/task --task tk-1 --role verification Semantic Linter"
+            assert!(
+                target
+                    .prompt
+                    .starts_with("/task --task tk-1 --role verification Semantic Linter\n"),
+                "{}",
+                target.prompt
+            );
+            assert!(
+                target.prompt.contains("\n- note · Problem: …"),
+                "{}",
+                target.prompt
             );
         });
     }

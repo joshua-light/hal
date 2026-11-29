@@ -54,18 +54,7 @@ fn typing_hints(app: &App) -> String {
             "cancel",
             Some("toggle public/private"),
         ),
-        View::TaskInput => {
-            if app.tasks.renaming.is_some() {
-                text("edit task", "rename", "cancel", None)
-            } else {
-                text(
-                    "type task (paste lands in context)",
-                    "add",
-                    "cancel",
-                    Some("context"),
-                )
-            }
-        }
+        View::TaskInput => keymap::hints(maps.task_editor),
         View::TaskTags => text("edit tags  space/comma separates", "save", "cancel", None),
         View::TaskAttachInput => {
             if app.tasks.attach_note {
@@ -138,7 +127,7 @@ pub(super) fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
             View::AgentPicker => hints::list_picker(app.keys, "  ", "select default"),
             View::RespawnPicker => hints::list_picker(app.keys, "  ", "respawn"),
             View::TaskKindPicker => hints::list_picker(app.keys, "  ", "set kind"),
-            View::TaskInfo => keymap::hints(maps.task_info),
+            View::TaskInfo => task_page_hints(app),
             View::FolderPicker => match app.folder_picker.as_ref().map(|p| p.mode) {
                 Some(PickerMode::Bookmarks) => hints::folders(app.keys, "  ", Folders::Bookmarks),
                 Some(PickerMode::Places) => {
@@ -213,4 +202,21 @@ pub(super) fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
     ));
 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// The task page's hints while it has the keyboard: the attachments' keys
+/// when the cursor is on them, the editor's otherwise. Esc saves here.
+fn task_page_hints(app: &App) -> String {
+    use crate::keymap::{EditorKey, Hint};
+    let maps = app.keys.maps();
+    let editor = keymap::hints_with(maps.task_editor, "  ", |k| match k {
+        EditorKey::Cancel => Hint::As("save & back"),
+        _ => Hint::Keep,
+    });
+    match app.tasks.editor.field {
+        crate::app::EditorField::Attachments => {
+            format!("{}  {}", keymap::hints(maps.task_info), editor)
+        }
+        _ => editor,
+    }
 }

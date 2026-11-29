@@ -50,7 +50,7 @@ copy the line you want and edit it. `hal keys vim` shows the other scheme.
 |---|---|
 | `global` | Every tab |
 | `sessions`, `board`, `agents`, `metrics` | The Sessions, Tasks, Agents and Metrics tabs |
-| `task_info`, `agent_page` | The task info popup; an agent's page |
+| `task_info`, `agent_page` | The task page's attachments; an agent's page |
 | `settings` | The settings window |
 | `popup`, `live_tail` | Session info; the transcript |
 | `list_picker` | The agent, respawn and task-kind pickers |
@@ -58,6 +58,7 @@ copy the line you want and edit it. `hal keys vim` shows the other scheme.
 | `filter_picker` | Type-to-filter popups: model, task link, the folder picker's places list |
 | `session_finder` | The session finder |
 | `text_input` | Every one-line text box: names, tags, notes, filters, typed settings |
+| `task_editor` | The task editor, in its popup and in place on the task page |
 | `confirm_close` | The close-session confirmation |
 | `pane` | The embedded pane: the keys hal keeps, the rest go to the session |
 | `everywhere` | Every view but the pane: `redraw` (`Ctrl+L`) |
@@ -105,19 +106,21 @@ Agents shows once `~/.hal/agents/` exists, unless
 
 | IDE | Vim | Action |
 |---|---|---|
-| `←` `→` | `h` `l` / `←` `→` | Previous or next column |
-| `↑` `↓` | `k` `j` / `↑` `↓` | Previous or next card |
+| `←` `→` | `h` `l` / `←` `→` | Previous or next column (in the split: its first card) |
+| `↑` `↓` | `k` `j` / `↑` `↓` | Previous or next card (in the split: across columns) |
+| `v` | | Switch between the split (the default) and the kanban board |
 | `Shift+←` / `Shift+→` | `H` / `L` | Move the card one column left or right. Skips Planning: moving a Planning card right does not approve the plan (`Space` does); moving left from Done reopens into Review |
 | `Ctrl+N` / `Ins` | `a` / `n` | Add a task |
-| `F2` / `r` | `r` | Rename the card |
+| `e` | | Open the editor popup on the card's description |
+| `F2` / `r` | `r` | Edit the card's name |
 | `t` | | Edit its tags |
 | `T` | | Pick its kind (`[tasks].kinds`) |
 | `1`–`4` | | Set priority P1–P4 |
 | `s` | | Assign an agent: pick a folder, spawn a planning session there |
 | `S` | | Assign an agent in your home folder |
-| `Enter` | `Enter` / `f` | Attach the card's agent; resume it if its session died |
+| `f` | | Split: edit the card in place on its page. Board: open the editor |
+| `Enter` | | Attach the card's agent; resume it if its session died |
 | `Space` | | Planning card: approve the plan. Otherwise: toggle Done |
-| `v` | | Task Info: prompt, notes and attachments |
 | `A` | | Attach a file path or URL |
 | `Ctrl+V` / `p` | `p` | Attach the clipboard text as a note. Use `p` where the terminal keeps `Ctrl+V` for its own paste |
 | `Ctrl+F` / `/` | `/` | Filter cards by text or `#tag` |
@@ -230,10 +233,10 @@ List popups move with `↑`/`↓`, and with `j`/`k` under Vim.
 | Task link picker (`L`) | type to filter, `Enter`/`Space` link | |
 | Agent, respawn, kind pickers | `↑`/`↓` move, `Enter`/`Space` choose | also `j`/`k` move |
 | Rename, tags | type, `Enter` save; tags split on space or comma | |
-| Add task | type, `Tab` switch to the context box, `Enter` add | |
+| Task editor | type, `Enter` new line (on the name: to the description), `Tab`/`Shift+Tab` next or previous field, arrows/`Home`/`End` move, `Ctrl+S`/`Ctrl+Enter` save, `Ctrl+E` open in `$EDITOR`, `Esc`/`F1` cancel | |
 | Attach | type, `Tab` switch between file/URL and note, `Enter` attach | |
 | Filter | type, `Enter` keep the filter, `Esc` clear it | |
-| Task Info | `↑`/`↓` attachment, `a` attach, `Ctrl+V`/`p` paste note, `Ctrl+C`/`c` copy path, `Enter`/`o` open, `Del`/`Backspace` remove, `PgUp`/`PgDn` scroll, `Esc`/`v`/`q` close | `j`/`k` attachment, `p` paste note, `c` copy path, `o` open, `x` remove |
+| Task page (after `f`) | type into the name and description, `Tab`/`Shift+Tab` next or previous field (name, description, attachments), `Ctrl+S` save, `Ctrl+E` open in `$EDITOR`, `Esc`/`F1` save and back to the list. On the attachments: `↑`/`↓` select, `Enter`/`o` open, `a` attach, `Ctrl+V`/`p` paste note, `Ctrl+C`/`c` copy path, `Del`/`Backspace` remove | `j`/`k` select, `x` remove |
 | Settings (`,`) | `↑`/`↓` move, `←`/`→` change, `Enter`/`Space` flip or type a colour, `Del`/`Backspace`/`d` back to the default, `Esc`/`q`/`,` close | also `j`/`k` move, `h`/`l` change |
 
 ### Folder picker

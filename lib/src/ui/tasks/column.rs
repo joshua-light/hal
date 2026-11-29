@@ -35,8 +35,9 @@ pub(super) fn render_task_column(
     let tasks = app.task_display_column(status);
     let count = tasks.len();
     let col_focused = app.tasks.col == col_idx;
-    // Done cards use their second content row for usage stats.
-    let card_height: u16 = 5;
+    // Top border (kind, tags, priority), the name, bottom border (state,
+    // place, age, files).
+    let card_height: u16 = 3;
     let inner = Block::default().borders(Borders::ALL).inner(area);
     let max_cards = (inner.height / card_height) as usize;
     let sel = if count == 0 {

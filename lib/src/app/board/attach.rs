@@ -1,4 +1,5 @@
-//! The Task Info popup (`v`) and card attachments: notes, files and URLs.
+//! The task page — the split's right side, edited in place after `f` — and
+//! card attachments: notes, files and URLs.
 
 use crate::app::{App, View};
 
@@ -24,37 +25,118 @@ fn attachment_label(a: &crate::tasks::store::Artifact) -> String {
 }
 
 impl App {
-    /// `v` on a focused board card: open the Task Info popup (prompt +
-    /// attachments). Returns false when no task is focused.
+    /// `f` in the split: move the keyboard into the selected card's page and
+    /// edit it in place, as `f` on a session types into its pane. Returns
+    /// false when no task is selected.
     pub fn enter_task_info(&mut self) -> bool {
-        if self.selected_board_task().is_none() {
+        let Some(t) = self.selected_board_task() else {
             return false;
-        }
+        };
+        self.tasks.editor = crate::app::TaskEditor::inline(t);
         self.tasks.info_sel = 0;
-        self.render.task_info_scroll = 0;
+        self.render.task_editor_scroll = 0;
         self.view = View::TaskInfo;
         true
     }
 
+    /// Ctrl+S on the page: write the name and description, keep editing.
+    /// Returns the status line.
+    pub fn save_task_page(&mut self) -> String {
+        let Some(id) = self.tasks.editor.editing.clone() else {
+            return "no task".into();
+        };
+        let (name, description) = (
+            self.tasks.editor.name.text().to_string(),
+            self.tasks.editor.description.text().to_string(),
+        );
+        match self.tasks.board.edit(&id, &name, &description) {
+            Ok(true) => "saved".into(),
+            Ok(false) if name.trim().is_empty() && description.trim().is_empty() => {
+                "a task needs a name or a description: not saved".into()
+            }
+            Ok(false) => "no changes".into(),
+            Err(e) => format!("save failed: {}", e),
+        }
+    }
+
+    /// Esc on the page: save, and hand the keyboard back to the list with
+    /// the cursor on the card that was edited.
     pub fn close_task_info(&mut self) {
+        let msg = self.save_task_page();
+        let id = self.tasks.editor.editing.take();
+        self.tasks.editor = crate::app::TaskEditor::default();
         self.tasks.info_sel = 0;
-        self.render.task_info_scroll = 0;
         self.view = View::Grid;
+        if let Some(id) = id {
+            self.focus_task(&id);
+        }
+        if msg != "no changes" {
+            self.set_status(msg);
+        }
+    }
+
+    /// The card the page is editing while it has the keyboard (or a popup
+    /// opened from it), else the list's selection. The board can reorder
+    /// under an edit, so the page holds its card by id.
+    pub fn task_in_hand(&self) -> Option<&crate::tasks::store::TaskState> {
+        let on_page = self.view == View::TaskInfo
+            || (self.view == View::TaskAttachInput && self.tasks.attach_from_info);
+        match self.tasks.editor.editing.as_deref() {
+            Some(id) if on_page => self.tasks.board.get(id),
+            _ => self.selected_board_task(),
+        }
+    }
+
+    /// The split's list moves through every visible card, column after
+    /// column, as one list.
+    pub fn task_page_step(&mut self, delta: isize) {
+        let order = self.list_order();
+        let Some(at) = order
+            .iter()
+            .position(|&(c, r)| (c, r) == (self.tasks.col, self.tasks.row))
+        else {
+            if let Some(&first) = order.first() {
+                (self.tasks.col, self.tasks.row) = first;
+            }
+            return;
+        };
+        let next = at
+            .saturating_add_signed(delta)
+            .min(order.len().saturating_sub(1));
+        (self.tasks.col, self.tasks.row) = order[next];
+    }
+
+    /// `h`/`l` in the split: the first card of the previous or next column
+    /// that has any.
+    pub fn task_page_column_step(&mut self, delta: isize) {
+        let here = self.tasks.col;
+        let mut cols = self.list_order().into_iter().map(|(c, _)| c);
+        let target = match delta < 0 {
+            true => cols.rfind(|&c| c < here),
+            false => cols.find(|&c| c > here),
+        };
+        if let Some(col) = target {
+            (self.tasks.col, self.tasks.row) = (col, 0);
+        }
+    }
+
+    /// Every visible card as (column, row), in list order.
+    fn list_order(&self) -> Vec<(usize, usize)> {
+        crate::app::visible_task_columns()
+            .iter()
+            .enumerate()
+            .flat_map(|(ci, col)| (0..self.task_display_column(*col).len()).map(move |ri| (ci, ri)))
+            .collect()
     }
 
     /// The attachment under the Task Info popup cursor, if any. Used by the
     /// `c`/`o` keybinds to know what path to act on.
     pub fn selected_task_attachment(&self) -> Option<&crate::tasks::store::Artifact> {
-        self.selected_board_task()?
-            .artifacts
-            .get(self.tasks.info_sel)
+        self.task_in_hand()?.artifacts.get(self.tasks.info_sel)
     }
 
     pub fn task_info_next(&mut self) {
-        let n = self
-            .selected_board_task()
-            .map(|t| t.artifacts.len())
-            .unwrap_or(0);
+        let n = self.task_in_hand().map(|t| t.artifacts.len()).unwrap_or(0);
         if n == 0 {
             self.tasks.info_sel = 0;
             return;
@@ -66,18 +148,11 @@ impl App {
         self.tasks.info_sel = self.tasks.info_sel.saturating_sub(1);
     }
 
-    /// PgUp/PgDn handler for the Task Info popup. Negative steps scroll up;
-    /// the renderer clamps the offset against content length.
-    pub fn task_info_scroll_by(&mut self, delta: i32) {
-        let cur = self.render.task_info_scroll as i32;
-        self.render.task_info_scroll = (cur + delta).clamp(0, u16::MAX as i32) as u16;
-    }
-
     /// `A` on a focused card (or `a` inside the Task Info popup): open the
     /// attach input, in note mode — Tab flips it to file-path/URL mode.
     /// Returns false when no task is focused.
     pub fn enter_task_attach(&mut self, from_info: bool) -> bool {
-        let Some(t) = self.selected_board_task() else {
+        let Some(t) = self.task_in_hand() else {
             return false;
         };
         self.tasks.attaching = Some(t.task_id.clone());
@@ -160,7 +235,7 @@ impl App {
     /// anything else). Returns the status message, or `None` when no task is
     /// focused.
     pub fn remove_selected_attachment(&mut self) -> Option<String> {
-        let t = self.selected_board_task()?;
+        let t = self.task_in_hand()?;
         if t.artifacts.is_empty() {
             return Some("no attachments to remove".into());
         }
@@ -183,7 +258,7 @@ impl App {
     /// artifacts dir. Returns the status message, or `None` when no task is
     /// focused.
     pub fn attach_text_to_selected(&mut self, text: &str) -> Option<String> {
-        let t = self.selected_board_task()?;
+        let t = self.task_in_hand()?;
         let id = t.task_id.clone();
         if text.trim().is_empty() {
             return Some("clipboard empty — nothing attached".into());

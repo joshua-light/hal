@@ -57,13 +57,26 @@ kind is refused.
 ### Stats, priority, recovery
 
 Done cards show tokens and cost across every session that worked the task,
-refreshed every 30 seconds; `v` shows the exact totals. `~$` marks an
+refreshed every 30 seconds; the card's page shows the exact totals. `~$` marks an
 estimate at the Metrics tab's rates, and a model without known pricing shows
 `cost unavailable`. These are usage costs, not subscription charges.
 
-Columns sort by priority first (P1–P4). The add popup reads `#tag` and `!1`–`!4`
-inline, so `fix the parser #bug !1` makes a tagged P1 card. Its context box
-becomes the card's first note.
+Columns sort by priority first (P1–P4). A card has a name, a Markdown
+description and attachments. The editor (`Ctrl+N`/`a` adds, `e` edits) has a
+field for each: `Enter` breaks a line, `Tab` moves on, `Ctrl+S` saves and
+`Ctrl+E` opens the card in `$EDITOR`. The name reads `#tag` and `!1`–`!4`, so
+`fix the parser #bug !1` makes a tagged P1 card; a card with no name shows
+its description's first line. The description is saved as
+`~/.hal/tasks/<id>/task.md`, and an agent assigned the card gets all of it,
+plus the path of every attachment, in its first message.
+
+The tab opens on a split, as Sessions does: every card in a list on the
+left, the selected card's page on the right, with its description rendered
+as Markdown and its attachments in a table that says what each is, who
+added it (you or the agent), its size and its age. `f` moves the keyboard
+into the page to edit the card in place; `Esc` (or `F1`, as on Sessions)
+saves and hands it back.
+`v` switches to the kanban board, where `f` opens the editor instead.
 
 `Ctrl+Z` (`u` in the Vim scheme) undoes the last delete or clear. Every removed card is also appended to
 `~/.hal/tasks-archive-v2.json`.

@@ -46,6 +46,10 @@ pub struct RenderState {
     /// by the renderer (`ui/tasks/info.rs`) to keep the selected attachment
     /// visible.
     pub task_info_scroll: u16,
+    /// First description row the task editor shows.
+    pub task_editor_scroll: u16,
+    /// First row of the task page's list.
+    pub task_page_list_scroll: u16,
     /// Scroll offset (rows) of the Agents-tab table, written by the
     /// renderer to keep the selected row on screen.
     pub agents_scroll: u16,
@@ -128,6 +132,8 @@ impl Default for RenderState {
             metrics_view_height: 0,
             metrics_row_lines: Vec::new(),
             task_info_scroll: 0,
+            task_editor_scroll: 0,
+            task_page_list_scroll: 0,
             agents_scroll: 0,
             agent_detail_scroll: 0,
             dock_size: (30, 100),

@@ -47,8 +47,8 @@ mod test_support;
 mod view;
 
 pub use board::{
-    column_statuses, visible_task_columns, TaskField, TaskKindPickerState, TasksView,
-    PROCEED_PROMPT, TASK_COLUMNS,
+    column_statuses, visible_task_columns, EditorField, TaskEditor, TaskKindPickerState,
+    TasksLayout, TasksView, TextBuffer, PROCEED_PROMPT, TASK_COLUMNS,
 };
 pub use command::{Command, Effect, GlobalCommand, HarnessCommand, SessionsCommand, TasksCommand};
 pub use dispatch::{DispatchAction, PendingDispatch};

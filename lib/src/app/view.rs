@@ -136,14 +136,16 @@ impl App {
                 .is_some_and(|p| p.mode == crate::folder_picker::PickerMode::Places),
             View::AgentDetail => self.harness.detail.editing.is_some(),
             View::Settings => self.settings.editing.is_some(),
+            // The page's name and description are text; its attachments
+            // take keys.
+            View::TaskInfo => self.tasks.editor.field != crate::app::EditorField::Attachments,
             View::Grid
             | View::Popup
             | View::LiveTail
             | View::ConfirmClose
             | View::AgentPicker
             | View::RespawnPicker
-            | View::TaskKindPicker
-            | View::TaskInfo => false,
+            | View::TaskKindPicker => false,
         }
     }
 

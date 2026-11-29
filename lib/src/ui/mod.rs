@@ -9,13 +9,15 @@
 //! - `common`, `palette`: helpers and colours shared across the UI
 //! - `tasks`, `sessions`, `agents`, `metrics`: one module per tab
 //!   body
-//! - `artifacts`: task attachment cards for the Task Info popup
+//! - `artifacts`: task attachment labels for the task page
+//! - `markdown`: task descriptions rendered for the terminal
 
 pub mod agents;
 pub mod artifacts;
 mod chrome;
 pub mod common;
 mod hints;
+mod markdown;
 pub mod metrics;
 pub mod palette;
 pub mod popups;
@@ -91,15 +93,15 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         View::TaskInput => popups::render_task_input(frame, frame.area(), app),
         View::TaskTags => popups::render_task_tags(frame, frame.area(), app),
         View::TaskKindPicker => popups::render_task_kind_picker(frame, frame.area(), app),
-        View::TaskInfo => tasks::render_task_info(frame, frame.area(), app),
         View::TaskAttachInput => popups::render_task_attach_input(frame, frame.area(), app),
         View::Settings => popups::render_settings(frame, frame.area(), app),
         // The filter bar lives inside the tasks body and the rename inside
         // the session's own title (both already rendered above), so editing
         // either needs no overlay.
         View::TaskFilter | View::RenameSession => {}
-        // The dock and the Agents page are drawn inside their
-        // tab's body: focusing them moves the keyboard, not the picture.
-        View::Grid | View::Dock | View::AgentDetail => {}
+        // The dock, the Agents page and the task page are drawn inside
+        // their tab's body: focusing them moves the keyboard, not the
+        // picture.
+        View::Grid | View::Dock | View::AgentDetail | View::TaskInfo => {}
     }
 }

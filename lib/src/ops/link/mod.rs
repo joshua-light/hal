@@ -206,7 +206,7 @@ pub fn open(link: &Link, opts: OpenOpts) -> Result<Opened, OpError> {
 /// minted after that, so it is read here.
 fn link_session_to_card(session_id: &str, task_id: &str, card: Option<&TaskState>) {
     let title = match card.cloned().map(Ok).unwrap_or_else(|| board_card(task_id)) {
-        Ok(card) => card.title.unwrap_or(card.prompt),
+        Ok(card) => card.name(),
         Err(e) => {
             log::warn!("open task: card {} vanished before linking: {}", task_id, e);
             return;

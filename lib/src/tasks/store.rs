@@ -30,6 +30,13 @@ fn task_state_file(task_id: &str) -> Option<PathBuf> {
     task_dir(task_id).map(|d| d.join("state.json"))
 }
 
+/// The card's description as a Markdown file, `~/.hal/tasks/<id>/task.md`:
+/// what an agent reads and an editor opens. It wins over the copy in
+/// `state.json`, which stays for builds that predate the file.
+pub fn task_md_file(task_id: &str) -> Option<PathBuf> {
+    task_dir(task_id).map(|d| d.join("task.md"))
+}
+
 fn new_task_id() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -98,13 +105,14 @@ pub struct TaskState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stats: Option<crate::tasks::stats::TaskStats>,
     pub status: TaskStatus,
-    /// The card's text as the user typed it.
+    /// The description: Markdown, any number of lines. Mirrored to
+    /// [`task_md_file`], which wins on read so a hand edit there sticks.
     pub prompt: String,
     pub created_at: i64,
     pub updated_at: i64,
-    /// 2-3 word Haiku-generated title derived from the prompt. Mirrors
-    /// `SessionInfo::title`. `None` until the background titler finishes
-    /// (or if it fails).
+    /// The name the card shows: set in the task editor or by `hal board add
+    /// --title`. `None` shows the description's first line instead (see
+    /// [`TaskState::name`]).
     #[serde(default)]
     pub title: Option<String>,
     /// Notes and files attached over the task's lifetime.
@@ -146,10 +154,28 @@ impl TaskState {
         self.updated_at = now_unix_secs();
     }
 
-    /// The name a session working this card is born with: `Task: <title>`,
-    /// or `Task: <prompt>` while the card has no title yet.
+    /// The name the card shows: its title, else the description's first
+    /// non-blank line without its Markdown heading marks.
+    pub fn name(&self) -> String {
+        if let Some(title) = self
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            return title.to_string();
+        }
+        self.prompt
+            .lines()
+            .map(|l| l.trim().trim_start_matches('#').trim())
+            .find(|l| !l.is_empty())
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    /// The name a session working this card is born with: `Task: <name>`.
     pub fn session_title(&self) -> String {
-        crate::link::titled("Task", self.title.as_deref().unwrap_or(&self.prompt))
+        crate::link::titled("Task", &self.name())
     }
 }
 
@@ -159,18 +185,25 @@ impl TaskState {
 pub fn read_task_state(task_id: &str) -> io::Result<TaskState> {
     let path = task_state_file(task_id).ok_or_else(|| io::Error::other("no home dir"))?;
     let raw = fs::read_to_string(&path)?;
-    serde_json::from_str(&raw).map_err(|e| {
+    let mut state: TaskState = serde_json::from_str(&raw).map_err(|e| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             format!("{}: {}", path.display(), e),
         )
-    })
+    })?;
+    // A card older than the file keeps its JSON copy until its next write.
+    if let Some(md) = task_md_file(task_id).and_then(|p| fs::read_to_string(p).ok()) {
+        state.prompt = md.trim_end().to_string();
+    }
+    Ok(state)
 }
 
-/// Atomically write a task state file via tempfile + rename. Creates parent
-/// dirs on demand.
+/// Atomically write a task state file and its `task.md` via tempfile +
+/// rename. Creates parent dirs on demand.
 pub fn write_task_state(state: &TaskState) -> io::Result<()> {
     let path = task_state_file(&state.task_id).ok_or_else(|| io::Error::other("no home dir"))?;
+    let md = task_md_file(&state.task_id).ok_or_else(|| io::Error::other("no home dir"))?;
+    crate::persist::write_atomic(&md, format!("{}\n", state.prompt.trim_end()).as_bytes())?;
     let body = serde_json::to_string_pretty(state)
         .map_err(|e| io::Error::other(format!("serialize state: {}", e)))?;
     crate::persist::write_atomic(&path, body.as_bytes())
@@ -247,8 +280,7 @@ pub fn set_task_stats(
     update_task_inner(task_id, false, |s| s.stats = Some(stats))
 }
 
-/// Persist a Haiku-generated short title onto a task's state file, so the
-/// title travels with the rest of the task state.
+/// Set a task's name.
 pub fn set_task_title(task_id: &str, title: &str) -> io::Result<TaskState> {
     update_task_inner(task_id, true, |s| {
         s.title = Some(title.to_string());
@@ -331,6 +363,47 @@ mod tests {
         assert!(s.artifacts.is_empty());
         assert_eq!(s.lead_artifact, None);
         assert_eq!(s.title, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_description_lives_in_task_md_and_a_hand_edit_wins() {
+        crate::test_util::with_temp_home(|| {
+            let state = TaskState::new("# Plan\n\n- one\n- two".into());
+            write_task_state(&state).unwrap();
+            let md = task_md_file(&state.task_id).unwrap();
+            assert_eq!(fs::read_to_string(&md).unwrap(), "# Plan\n\n- one\n- two\n");
+
+            fs::write(&md, "edited by hand\n").unwrap();
+            assert_eq!(
+                read_task_state(&state.task_id).unwrap().prompt,
+                "edited by hand"
+            );
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_card_without_task_md_reads_its_json_copy() {
+        crate::test_util::with_temp_home(|| {
+            let state = TaskState::new("legacy text".into());
+            write_task_state(&state).unwrap();
+            fs::remove_file(task_md_file(&state.task_id).unwrap()).unwrap();
+            assert_eq!(
+                read_task_state(&state.task_id).unwrap().prompt,
+                "legacy text"
+            );
+        });
+    }
+
+    #[test]
+    fn name_prefers_the_title_then_the_first_line() {
+        let mut t = TaskState::new("\n## Rate limiter\n\nbody".into());
+        assert_eq!(t.name(), "Rate limiter");
+        t.title = Some("Limiter".into());
+        assert_eq!(t.name(), "Limiter");
+        t.title = Some("  ".into());
+        assert_eq!(t.name(), "Rate limiter");
     }
 
     #[cfg(unix)]

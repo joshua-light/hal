@@ -267,10 +267,14 @@ directory under ~/.hal/tasks/.
 Usage:
   hal board add --text TEXT [--title TEXT] [--tags "a b"] [--priority p1|p2|p3|p4]
                    [--kind WORD]
-      Mint a card in To-Do, exactly as the `a` key does in the TUI. Nothing
-      is spawned and no status changes. Emits {"ok":true,"task_id":"tk-…"}.
+      Mint a card in To-Do, exactly as the `a` key does in the TUI: --text
+      is its Markdown description, --title its name. Nothing is spawned and
+      no status changes. Emits {"ok":true,"task_id":"tk-…"}.
       --kind is the deliverable the task router places the card by, and must
       be one of [tasks].kinds — the same list the board's `T` picker offers.
+  hal board show --task ID [--json]
+      The card as its agent was briefed: name, description, the path of
+      task.md (the description, editable in place) and every attachment.
   hal board note --task ID [--text TEXT]
       Append a note to the card: --text, or stdin when there is none (a
       heredoc for a long brief). The same `note` attachment the `p` key
