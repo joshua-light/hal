@@ -521,6 +521,19 @@ PROJECT="keep-project"
         if provider == 'claude':
             self.assertEqual(json.loads(order[0][3])['session_id'], worker['session_id'])
 
+    def test_a_worker_shell_cannot_stop_on_the_oh_my_zsh_update_prompt(self):
+        # The launch shell is interactive, so oh-my-zsh asks "Would you like
+        # to update? [Y/n]" every ~2 weeks and nobody answers it in a
+        # detached pane; a worker once sat there 15 min before anyone saw it.
+        worker = self.start()
+        launched = []
+        done = type('done', (), {'returncode': 0, 'stdout': ''})()
+        with patch.object(broker, 'tmux_exists', return_value=False), patch.object(broker, 'name_session'), \
+                patch.object(broker, 'run', side_effect=lambda argv, **_: launched.append(argv) or done):
+            broker.launch(worker, self.cfg)
+        argv = launched[-1]
+        self.assertIn('DISABLE_AUTO_UPDATE=true', argv[:argv.index('-lic')])
+
     def test_hook_records_the_transcript_and_blocks_nothing(self):
         worker = self.start()
         broker.atomic_json(broker.root() / 'usage.json', self.usage)

@@ -920,8 +920,10 @@ def launch(worker, cfg):
     execute = [sys.executable, str(Path(__file__).resolve()), '_exec', '--worker', worker['id'],
                '--generation', str(worker['generation'])]
     # A login shell: under launchd the supervisor has neither $SHELL nor the profile's PATH and tokens.
+    # It is interactive too, so oh-my-zsh would ask to update and block the
+    # detached pane; DISABLE_AUTO_UPDATE is its kill-switch (as in platform/mux.rs).
     shell = os.environ.get('SHELL') or passwd_shell() or '/bin/sh'
-    argv = ['/usr/bin/env', 'HAL_RESOURCE_CONFIG=' + str(config_path()),
+    argv = ['/usr/bin/env', 'DISABLE_AUTO_UPDATE=true', 'HAL_RESOURCE_CONFIG=' + str(config_path()),
             'HAL_RESOURCE_DIR=' + str(root()), 'HAL_BINARY=' + os.environ.get('HAL_BINARY', 'hal'),
             shell, '-lic', 'exec ' + shlex.join(execute)]
     result = run(['tmux', 'new-session', '-d', '-s', worker['tmux'], '-c', worker['cwd'], *argv])
