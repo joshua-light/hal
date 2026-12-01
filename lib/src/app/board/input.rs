@@ -29,12 +29,6 @@ impl App {
         self.enter_task_edit(EditorField::Name)
     }
 
-    /// Esc: drop the editor.
-    pub fn close_task_input(&mut self) {
-        self.tasks.editor = TaskEditor::default();
-        self.view = View::Grid;
-    }
-
     /// Ctrl+E: hand the editor's text to `$EDITOR` (see
     /// [`super::TasksView::external_edit`]).
     pub fn request_external_edit(&mut self) {
@@ -159,7 +153,7 @@ impl App {
             return true;
         }
         match self.view {
-            View::TaskInput => {
+            View::TaskInput | View::TaskInfo => {
                 self.tasks.editor.paste(text);
                 return true;
             }
@@ -286,6 +280,21 @@ mod tests {
             assert_eq!(app.tasks.editor.name.text(), "fix the parser");
             assert_eq!(app.tasks.editor.description.text(), "line one\nline two");
             assert_eq!(app.tasks.editor.field, EditorField::Description);
+        });
+    }
+
+    // The page edits in place: a paste lands at the cursor, as in the popup.
+    #[test]
+    fn a_paste_on_the_task_page_lands_at_the_cursor() {
+        with_temp_home(|| {
+            let mut app = App::new();
+            let id = app.tasks.board.add("plain").unwrap().unwrap();
+            app.focus_task(&id);
+            assert!(app.enter_task_info());
+            app.tasks.editor.description = TextBuffer::new("ab");
+            app.tasks.editor.description.left();
+            assert!(app.paste_into_input("x\ny"));
+            assert_eq!(app.tasks.editor.description.text(), "ax\nyb");
         });
     }
 

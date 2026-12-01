@@ -3,7 +3,8 @@
 //! it lands on, and one on a sidebar-and-page tab's page gives the page the
 //! keyboard. The wheel moves the cursor as the arrow keys would, or scrolls
 //! the page under the pointer. A pane with the keyboard takes every other
-//! event.
+//! event. In the task editor, popup or page, a click puts the text cursor
+//! where it lands.
 
 use super::{App, Command, Effect, GlobalCommand, HarnessCommand};
 use super::{SessionsCommand, SessionsLayout, Tab, TasksCommand, View};
@@ -16,7 +17,11 @@ impl App {
     /// turns the wheel into arrow keys, and over the dock those would move
     /// the list's cursor.
     pub fn wants_mouse(&self) -> bool {
-        self.tab_on_screen() || self.view == View::TmuxPane
+        self.tab_on_screen() || self.in_task_editor() || self.view == View::TmuxPane
+    }
+
+    fn in_task_editor(&self) -> bool {
+        matches!(self.view, View::TaskInput | View::TaskInfo)
     }
 
     /// Whether the tab's body is on screen with nothing over it: the dock
@@ -44,6 +49,10 @@ impl App {
     /// has the keyboard does. The dock's pane takes the wheel over it even
     /// without the keyboard.
     pub fn mouse(&mut self, ev: MouseEvent) -> Vec<Effect> {
+        if self.in_task_editor() {
+            self.editor_mouse(ev);
+            return Vec::new();
+        }
         if let Some(tab) = self.clicked_tab(ev) {
             return self.open_tab(tab);
         }
@@ -86,6 +95,29 @@ impl App {
             Some(cmd) => self.execute(cmd),
             None => Vec::new(),
         }
+    }
+
+    /// The task editor: a click puts the cursor on the char it lands on, in
+    /// whichever field that is; a drag moves it within the field; the wheel
+    /// moves it as the arrow keys would.
+    fn editor_mouse(&mut self, ev: MouseEvent) {
+        let editor = &mut self.tasks.editor;
+        let drag = match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) => false,
+            MouseEventKind::Drag(MouseButton::Left) => true,
+            MouseEventKind::ScrollUp => return editor.wheel(true),
+            MouseEventKind::ScrollDown => return editor.wheel(false),
+            _ => return,
+        };
+        let Some((area, (field, top))) = self.render.task_fields.hit(ev.column, ev.row) else {
+            return;
+        };
+        if drag && field != editor.field {
+            return;
+        }
+        let row = top + usize::from(ev.row - area.y);
+        let col = usize::from(ev.column - area.x);
+        editor.click(field, area.width.into(), row, col);
     }
 
     /// The tab a left click on the strip lands on.
@@ -430,6 +462,34 @@ mod tests {
             app.mouse(click(40, 15));
             assert_eq!((app.tasks.col, app.tasks.row), (1, 0));
         });
+    }
+
+    // The editor takes the mouse; a click on a field's row puts the cursor
+    // on the char drawn there, scrolled rows included.
+    #[test]
+    fn a_click_in_the_task_editor_places_the_cursor() {
+        let mut app = App::new();
+        app.view = View::TaskInput;
+        assert!(app.wants_mouse());
+        app.tasks.editor.description = crate::app::TextBuffer::new("one\ntwo\nthree");
+        app.render
+            .task_fields
+            .push(rect(10, 5, 20, 1), (crate::app::EditorField::Name, 0));
+        app.render.task_fields.push(
+            rect(10, 8, 20, 2),
+            (crate::app::EditorField::Description, 1),
+        );
+
+        app.mouse(click(12, 9));
+        let editor = &app.tasks.editor;
+        assert_eq!(editor.field, crate::app::EditorField::Description);
+        assert_eq!(
+            &editor.description.text()[editor.description.cursor()..],
+            "ree"
+        );
+
+        app.mouse(click(50, 9));
+        assert_eq!(app.tasks.editor.field, crate::app::EditorField::Description);
     }
 
     #[test]

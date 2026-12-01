@@ -234,7 +234,7 @@ impl Action for EditorKey {
     fn name(self) -> &'static str {
         match self {
             EditorKey::Save => "save",
-            EditorKey::Cancel => "cancel",
+            EditorKey::Close => "close",
             EditorKey::NextField => "next_field",
             EditorKey::PrevField => "prev_field",
             EditorKey::External => "external_editor",

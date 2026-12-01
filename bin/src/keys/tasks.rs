@@ -26,7 +26,12 @@ pub(super) fn map_tasks_command(app: &App, key: &KeyEvent) -> Option<Command> {
             TaskInfoKey::Remove => T::RemoveAttachment,
             _ => return None,
         },
-        View::TaskInput if keymap::resolve(maps.task_editor, key) == Some(EditorKey::Save) => {
+        View::TaskInput
+            if matches!(
+                keymap::resolve(maps.task_editor, key),
+                Some(EditorKey::Save | EditorKey::Close)
+            ) =>
+        {
             T::SubmitInput
         }
         View::TaskTags if submit() => T::SubmitTags,
@@ -103,8 +108,8 @@ fn task_info(app: &mut App, action: TaskInfoKey) {
 
 /// Typing in the task editor, in its popup or in place on the task page.
 /// Up and down leave a field from its first or last line, so the fields
-/// read as one page. On the page, Esc saves and gives the keyboard back to
-/// the list.
+/// read as one page. Esc saves, as Ctrl+S does, and closes: on the page it
+/// gives the keyboard back to the list.
 fn task_editor(app: &mut App, key: KeyEvent) -> bool {
     use EditorKey as K;
     let on_page = app.view == View::TaskInfo;
@@ -112,8 +117,7 @@ fn task_editor(app: &mut App, key: KeyEvent) -> bool {
     let editor = &mut app.tasks.editor;
     let last = matches!(editor.field, EditorField::Files | EditorField::Attachments);
     match action {
-        Typed::Do(K::Cancel) if on_page => app.close_task_info(),
-        Typed::Do(K::Cancel) => app.close_task_input(),
+        Typed::Do(K::Close) if on_page => app.close_task_info(),
         Typed::Do(K::Save) if on_page => {
             let msg = app.save_task_page();
             app.set_status(msg);
@@ -151,8 +155,8 @@ fn task_editor(app: &mut App, key: KeyEvent) -> bool {
             }
         }
         Typed::Char(c) => editor.buffer().insert(c),
-        // The popup's save is a command (see `map_tasks_command`).
-        Typed::Do(K::Save) | Typed::Nothing => return false,
+        // The popup's save and close are a command (see `map_tasks_command`).
+        Typed::Do(K::Save | K::Close) | Typed::Nothing => return false,
     }
     true
 }
@@ -313,6 +317,22 @@ mod tests {
             press(&app, KeyCode::Esc),
             Some(Command::Tasks(TasksCommand::ClearFilter))
         );
+    }
+
+    // Esc in the editor popup saves like Ctrl+S: a typed task is never
+    // thrown away by a stray Esc.
+    #[test]
+    fn esc_in_the_editor_popup_saves() {
+        for scheme in [Scheme::Ide, Scheme::Vim] {
+            let mut app = on_board(scheme);
+            app.view = View::TaskInput;
+            for key in [KeyCode::Esc, KeyCode::F(1)] {
+                assert_eq!(
+                    press(&app, key),
+                    Some(Command::Tasks(TasksCommand::SubmitInput))
+                );
+            }
+        }
     }
 
     #[test]

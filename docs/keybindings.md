@@ -204,7 +204,8 @@ Every key goes to the pane, except:
 
 ## Mouse
 
-hal takes the mouse while a tab is on screen with no popup over it. To
+hal takes the mouse while a tab is on screen with no popup over it, and
+in the task editor (its popup, or the task page after `f`). To
 select text, drag with your terminal's bypass modifier held: usually
 `Shift`, `Option` in iTerm2.
 
@@ -216,10 +217,11 @@ select text, drag with your terminal's bypass modifier held: usually
 | Sessions list and cards | Put the cursor on the session | Move the cursor |
 | Tasks board | Put the cursor on the card; on a column's empty space, on that column | Move the cursor in the column |
 | Metrics | | Move the cursor |
+| Task editor (popup or page) | Put the text cursor on the char clicked, in that field; drag moves it | Move the text cursor 3 lines |
 
 ## Popups
 
-`Esc` cancels every popup. Type-to-filter popups move with `↑`/`↓` or
+`Esc` cancels every popup but the task editor, where it saves. Type-to-filter popups move with `↑`/`↓` or
 `Ctrl+J`/`Ctrl+K`/`Ctrl+N`/`Ctrl+P`, because letters go to the filter.
 List popups move with `↑`/`↓`, and with `j`/`k` under Vim.
 
@@ -233,7 +235,7 @@ List popups move with `↑`/`↓`, and with `j`/`k` under Vim.
 | Task link picker (`L`) | type to filter, `Enter`/`Space` link | |
 | Agent, respawn, kind pickers | `↑`/`↓` move, `Enter`/`Space` choose | also `j`/`k` move |
 | Rename, tags | type, `Enter` save; tags split on space or comma | |
-| Task editor | type, `Enter` new line (on the name: to the description), `Tab`/`Shift+Tab` next or previous field, arrows/`Home`/`End` move, `Ctrl+S`/`Ctrl+Enter` save, `Ctrl+E` open in `$EDITOR`, `Esc`/`F1` cancel | |
+| Task editor | type, `Enter` new line (on the name: to the description), `Tab`/`Shift+Tab` next or previous field, arrows/`Home`/`End` move, `Ctrl+S`/`Ctrl+Enter` save, `Ctrl+E` open in `$EDITOR`, `Esc`/`F1` save and close (a blank new task adds nothing) | |
 | Attach | type, `Tab` switch between file/URL and note, `Enter` attach | |
 | Filter | type, `Enter` keep the filter, `Esc` clear it | |
 | Task page (after `f`) | type into the name and description, `Tab`/`Shift+Tab` next or previous field (name, description, attachments), `Ctrl+S` save, `Ctrl+E` open in `$EDITOR`, `Esc`/`F1` save and back to the list. On the attachments: `↑`/`↓` select, `Enter`/`o` open, `a` attach, `Ctrl+V`/`p` paste note, `Ctrl+C`/`c` copy path, `Del`/`Backspace` remove | `j`/`k` select, `x` remove |

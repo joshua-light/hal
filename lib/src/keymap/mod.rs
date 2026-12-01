@@ -416,7 +416,9 @@ pub enum TaskInfoKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditorKey {
     Save,
-    Cancel,
+    /// Esc/F1: save what is typed and close the editor. Nothing typed in
+    /// it is ever thrown away.
+    Close,
     NextField,
     PrevField,
     /// Open the task in `$EDITOR`.

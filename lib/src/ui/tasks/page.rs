@@ -134,6 +134,7 @@ fn render_column_header(frame: &mut Frame, area: Rect, status: TaskStatus, n: us
 }
 
 fn render_page(frame: &mut Frame, split: Split, app: &mut App) {
+    app.render.task_fields.clear();
     let Some(t) = app.task_in_hand().cloned() else {
         frame.render_widget(split.page_block(Line::from(" No task ")), split.page);
         return;
@@ -271,6 +272,13 @@ fn render_fields(frame: &mut Frame, area: Rect, app: &mut App, width: usize) {
     ));
     lines.extend(desc_rows.into_iter().skip(top).take(desc_h));
     frame.render_widget(Paragraph::new(lines), area);
+
+    // Where each field's rows landed, so a click can put the cursor there.
+    let row =
+        |y: u16, h: usize| Rect::new(area.x, area.y + y, area.width, h as u16).intersection(area);
+    let fields = &mut app.render.task_fields;
+    fields.push(row(1, 1), (EditorField::Name, name_cursor));
+    fields.push(row(4, desc_h), (EditorField::Description, top));
 }
 
 /// The facts row: column, priority, kind, tags, folder, age, and the

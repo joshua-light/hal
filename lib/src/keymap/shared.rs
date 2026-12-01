@@ -36,13 +36,13 @@ pub(super) const TEXT_INPUT: Keymap<TextKey> = &[
 
 /// The task editor, in its popup and in place on the task page. Enter
 /// breaks a line, so saving takes a chord: Ctrl+S everywhere, Ctrl+Enter
-/// where the kitty protocol tells it from Enter. On the page Esc saves too.
+/// where the kitty protocol tells it from Enter. Esc saves too, and closes.
 pub(super) const TASK_EDITOR: Keymap<EditorKey> = &[
     bind!(EditorKey::Save, [ctrl(ch('s')), ctrl(ENTER)], "ctrl+s" => "save"),
     bind!(EditorKey::NextField, [TAB], "tab" => "field"),
     bind!(EditorKey::PrevField, [BACKTAB]),
     bind!(EditorKey::External, [ctrl(ch('e'))], "ctrl+e" => "$EDITOR"),
-    bind!(EditorKey::Cancel, [ESC, F1], "esc/F1" => "cancel"),
+    bind!(EditorKey::Close, [ESC, F1], "esc/F1" => "save & close"),
     bind!(EditorKey::Newline, [ENTER]),
     bind!(EditorKey::Left, [LEFT]),
     bind!(EditorKey::Right, [RIGHT]),

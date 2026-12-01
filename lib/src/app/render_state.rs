@@ -1,4 +1,4 @@
-use super::Tab;
+use super::{EditorField, Tab};
 use ratatui::layout::{Position, Rect};
 
 /// Layout state computed (and clamp-written) by `ui/` during draw.
@@ -20,6 +20,8 @@ use ratatui::layout::{Position, Rect};
 /// - `ui/chrome.rs` writes [`Self::tabs`]; `ui/tasks/mod.rs` writes
 ///   [`Self::task_columns`] and [`Self::task_cards`]; `ui/sessions/grid.rs`
 ///   and `ui/sessions/list.rs` write [`Self::sessions`].
+/// - `ui/popups/task_input.rs` and `ui/tasks/page.rs` write
+///   [`Self::task_fields`] for the task editor on screen.
 /// - `ui/metrics/mod.rs` writes [`Self::metrics_view_height`],
 ///   [`Self::metrics_row_lines`], and [`Self::metrics_scroll`].
 pub struct RenderState {
@@ -71,6 +73,9 @@ pub struct RenderState {
     /// Each session's row or card in the List and Cards layouts, as
     /// `(group, index)`.
     pub sessions: Targets<(usize, usize)>,
+    /// Each task editor text field on screen, with the first of its
+    /// [`crate::app::TextBuffer::rows`] drawn at the area's top.
+    pub task_fields: Targets<(EditorField, usize)>,
 }
 
 /// Things a click can land on, each where it was last drawn.
@@ -87,11 +92,13 @@ impl<T: Copy> Targets<T> {
 
     /// The target drawn at screen cell `(x, y)`.
     pub fn at(&self, x: u16, y: u16) -> Option<T> {
+        self.hit(x, y).map(|(_, target)| target)
+    }
+
+    /// The target drawn at screen cell `(x, y)`, with where it was drawn.
+    pub fn hit(&self, x: u16, y: u16) -> Option<(Rect, T)> {
         let at = Position::new(x, y);
-        self.0
-            .iter()
-            .find(|(area, _)| area.contains(at))
-            .map(|(_, target)| *target)
+        self.0.iter().find(|(area, _)| area.contains(at)).copied()
     }
 }
 
@@ -142,6 +149,7 @@ impl Default for RenderState {
             task_columns: Targets::default(),
             task_cards: Targets::default(),
             sessions: Targets::default(),
+            task_fields: Targets::default(),
         }
     }
 }

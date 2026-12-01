@@ -205,14 +205,10 @@ pub(super) fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
 }
 
 /// The task page's hints while it has the keyboard: the attachments' keys
-/// when the cursor is on them, the editor's otherwise. Esc saves here.
+/// when the cursor is on them, the editor's otherwise.
 fn task_page_hints(app: &App) -> String {
-    use crate::keymap::{EditorKey, Hint};
     let maps = app.keys.maps();
-    let editor = keymap::hints_with(maps.task_editor, "  ", |k| match k {
-        EditorKey::Cancel => Hint::As("save & back"),
-        _ => Hint::Keep,
-    });
+    let editor = keymap::hints(maps.task_editor);
     match app.tasks.editor.field {
         crate::app::EditorField::Attachments => {
             format!("{}  {}", keymap::hints(maps.task_info), editor)

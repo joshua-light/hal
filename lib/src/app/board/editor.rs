@@ -3,6 +3,8 @@
 //! `ui/popups/task_input.rs`; keys in `bin/src/keys/tasks.rs`.
 
 use crate::tasks::store::TaskState;
+use std::ops::Range;
+use unicode_width::UnicodeWidthChar;
 
 /// A multiline text buffer with a cursor, as a byte offset that always sits
 /// on a char boundary.
@@ -122,6 +124,86 @@ impl TextBuffer {
             .char_indices()
             .nth(col)
             .map_or(end, |(i, _)| start + i)
+    }
+
+    /// Put the cursor at byte `at`, or at the char boundary before it.
+    pub fn set_cursor(&mut self, at: usize) {
+        let mut at = at.min(self.text.len());
+        while !self.text.is_char_boundary(at) {
+            at -= 1;
+        }
+        self.cursor = at;
+    }
+
+    /// The text as it shows `width` columns wide: each screen row as the
+    /// byte range it holds. Lines break by column, so indentation survives;
+    /// a `cursor_shown` at the end of a full row takes a row of its own.
+    /// The renderer draws these rows and a click reads them back, so the
+    /// two cannot disagree on where a char sits.
+    pub fn rows(&self, width: usize, cursor_shown: bool) -> Vec<Range<usize>> {
+        let width = width.max(1);
+        let mut rows = Vec::new();
+        let mut offset = 0;
+        for line in self.text.split('\n') {
+            let mut start = offset;
+            let mut used = 0;
+            for (i, c) in line.char_indices() {
+                let w = cell_width(c);
+                if used + w > width && used > 0 {
+                    rows.push(start..offset + i);
+                    start = offset + i;
+                    used = 0;
+                }
+                used += w;
+            }
+            let end = offset + line.len();
+            rows.push(start..end);
+            if cursor_shown && self.cursor == end && used + 1 > width && used > 0 {
+                rows.push(end..end);
+            }
+            offset = end + 1;
+        }
+        rows
+    }
+
+    /// The row of [`Self::rows`] the cursor shows on: the last one that
+    /// holds it, as a wrapped row's end is the next row's start.
+    pub fn cursor_row(rows: &[Range<usize>], cursor: usize) -> usize {
+        rows.iter()
+            .rposition(|r| r.start <= cursor && cursor <= r.end)
+            .unwrap_or(0)
+    }
+
+    /// The byte offset drawn at `(row, col)` of [`Self::rows`]. Past a
+    /// row's text it is the line's end, or the row's last char when the
+    /// line wraps on; below the last row, the text's end.
+    pub fn offset_at(&self, width: usize, cursor_shown: bool, row: usize, col: usize) -> usize {
+        let rows = self.rows(width, cursor_shown);
+        let Some(r) = rows.get(row) else {
+            return self.text.len();
+        };
+        let mut x = 0;
+        let mut last = r.start;
+        for (i, c) in self.text[r.clone()].char_indices() {
+            x += cell_width(c);
+            if col < x {
+                return r.start + i;
+            }
+            last = r.start + i;
+        }
+        let wraps_on = rows.get(row + 1).is_some_and(|next| next.start == r.end);
+        match wraps_on && r.start < r.end {
+            true => last,
+            false => r.end,
+        }
+    }
+}
+
+/// Columns a char takes on screen; a tab shows as one space.
+fn cell_width(c: char) -> usize {
+    match c {
+        '\t' => 1,
+        c => c.width().unwrap_or(0),
     }
 }
 
@@ -244,6 +326,33 @@ impl TaskEditor {
         self.buffer().insert_str(&clean);
     }
 
+    /// A click on `field`, `row` rows into its [`TextBuffer::rows`] at
+    /// `width`, `col` columns in: the field takes the cursor, put on the
+    /// char drawn there.
+    pub fn click(&mut self, field: EditorField, width: usize, row: usize, col: usize) {
+        let shown = self.field == field;
+        self.field = field;
+        let buf = self.buffer();
+        let at = buf.offset_at(width, shown, row, col);
+        buf.set_cursor(at);
+    }
+
+    /// A wheel notch: the cursor moves 3 lines, as the arrow keys would,
+    /// and the field scrolls after it.
+    pub fn wheel(&mut self, up: bool) {
+        if self.field == EditorField::Attachments {
+            return;
+        }
+        for _ in 0..3 {
+            let buf = self.buffer();
+            if up {
+                buf.up();
+            } else {
+                buf.down();
+            }
+        }
+    }
+
     /// The file paths and URLs typed into the files field.
     pub fn file_lines(&self) -> Vec<String> {
         self.files
@@ -343,6 +452,41 @@ mod tests {
     }
 
     #[test]
+    fn rows_break_by_column_and_the_end_cursor_takes_its_own_row() {
+        let b = TextBuffer::new("abcd\nef");
+        let text = |rows: Vec<Range<usize>>| -> Vec<String> {
+            rows.into_iter().map(|r| b.text()[r].to_string()).collect()
+        };
+        assert_eq!(text(b.rows(2, false)), ["ab", "cd", "ef"]);
+        assert_eq!(text(b.rows(2, true)), ["ab", "cd", "ef", ""]);
+    }
+
+    #[test]
+    fn a_click_lands_on_the_char_drawn_there() {
+        let b = TextBuffer::new("abcd\nef");
+        assert_eq!(b.offset_at(2, false, 0, 1), 1);
+        assert_eq!(b.offset_at(2, false, 1, 0), 2);
+        // Past a wrapped row: its last char, on the row clicked.
+        assert_eq!(b.offset_at(2, false, 0, 9), 1);
+        // Past a line's last row: the line's end.
+        assert_eq!(b.offset_at(2, false, 1, 9), 4);
+        assert_eq!(b.offset_at(2, false, 9, 0), b.text().len());
+        // A wide char takes both of its cells.
+        let wide = TextBuffer::new("漢字");
+        assert_eq!(wide.offset_at(10, false, 0, 1), 0);
+        assert_eq!(wide.offset_at(10, false, 0, 2), 3);
+    }
+
+    #[test]
+    fn set_cursor_stays_on_a_char_boundary() {
+        let mut b = TextBuffer::new("漢字");
+        b.set_cursor(1);
+        assert_eq!(b.cursor(), 0);
+        b.set_cursor(99);
+        assert_eq!(b.cursor(), 6);
+    }
+
+    #[test]
     fn enter_on_the_name_moves_to_the_description() {
         let mut e = TaskEditor::new_task();
         e.buffer().insert_str("fix it");
@@ -378,6 +522,18 @@ mod tests {
         assert_eq!(page.field, EditorField::Attachments);
         page.next_field();
         assert_eq!(page.field, EditorField::Name);
+    }
+
+    #[test]
+    fn a_click_moves_the_cursor_and_the_field() {
+        let mut e = TaskEditor::new_task();
+        e.name = TextBuffer::new("name");
+        e.description = TextBuffer::new("abcd\nef");
+        e.click(EditorField::Description, 2, 2, 1);
+        assert_eq!(e.field, EditorField::Description);
+        assert_eq!(e.description.cursor(), 6);
+        e.click(EditorField::Name, 10, 0, 2);
+        assert_eq!((e.field, e.name.cursor()), (EditorField::Name, 2));
     }
 
     #[test]

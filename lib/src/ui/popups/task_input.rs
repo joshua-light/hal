@@ -10,14 +10,13 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Clear, Paragraph};
 use ratatui::Frame;
-use unicode_width::UnicodeWidthChar;
 
 /// Rows the files list may take before it scrolls.
 const FILES_ROWS: usize = 4;
 
 /// The task editor. Enter breaks a line (on the name it moves to the
 /// description), Tab walks the fields, Ctrl+S saves, Ctrl+E hands the text
-/// to `$EDITOR`, Esc cancels.
+/// to `$EDITOR`, Esc saves and closes.
 pub(crate) fn render_task_input(frame: &mut Frame, area: Rect, app: &mut App) {
     let w = area.width.saturating_sub(4).clamp(40, 100).min(area.width);
     let h = area.height.saturating_sub(4).clamp(14, 40).min(area.height);
@@ -42,6 +41,7 @@ pub(crate) fn render_task_input(frame: &mut Frame, area: Rect, app: &mut App) {
     ));
     let inner = block.inner(popup);
     frame.render_widget(block, popup);
+    app.render.task_fields.clear();
     // One column of air on each side.
     let inner = Rect {
         x: inner.x + 1,
@@ -122,6 +122,23 @@ pub(crate) fn render_task_input(frame: &mut Frame, area: Rect, app: &mut App) {
     lines.push(field_label("Files", focused(EditorField::Files), &attached));
     lines.extend(window(file_rows, file_cursor, files_h));
     frame.render_widget(Paragraph::new(lines), inner);
+
+    // Where each field's rows landed, so a click can put the cursor there.
+    let fields = [
+        (EditorField::Name, 1, name_h, name_cursor),
+        (EditorField::Description, 4, desc_h, desc_top),
+        (
+            EditorField::Files,
+            6 + desc_h,
+            files_h,
+            (file_cursor + 1).saturating_sub(files_h),
+        ),
+    ];
+    for (field, y, h, top) in fields {
+        let area =
+            Rect::new(inner.x, inner.y + y as u16, inner.width, h as u16).intersection(inner);
+        app.render.task_fields.push(area, (field, top));
+    }
 }
 
 /// A field's label row: the name, bright while the field has the cursor,
@@ -174,42 +191,28 @@ pub(crate) fn field_rows(
         ));
         return (vec![Line::from(spans)], 0);
     }
+    let ranges = buf.rows(width, focused);
     let cursor = focused.then_some(buf.cursor());
-    let width = width.max(1);
-    let mut rows: Vec<Line<'static>> = Vec::new();
-    let mut cursor_row = 0;
-    let mut offset = 0;
-    for line in buf.text().split('\n') {
+    let cursor_row = cursor.map_or(0, |at| TextBuffer::cursor_row(&ranges, at));
+    let mut rows: Vec<Line<'static>> = Vec::with_capacity(ranges.len());
+    for (r, range) in ranges.iter().enumerate() {
+        let cursor = cursor.filter(|_| r == cursor_row);
         let mut row = Row::default();
-        for (i, c) in line.char_indices() {
+        for (i, c) in buf.text()[range.clone()].char_indices() {
             let shown = if c == '\t' { ' ' } else { c };
-            let cw = shown.width().unwrap_or(0);
-            if row.width + cw > width && row.width > 0 {
-                rows.push(row.finish(text_style));
-                row = Row::default();
-            }
-            if cursor == Some(offset + i) {
+            if cursor == Some(range.start + i) {
                 row.flush(text_style);
                 row.spans
                     .push(Span::styled(shown.to_string(), cursor_style));
-                cursor_row = rows.len();
             } else {
                 row.buf.push(shown);
             }
-            row.width += cw;
         }
-        let end = offset + line.len();
-        if cursor == Some(end) {
-            if row.width + 1 > width && row.width > 0 {
-                rows.push(row.finish(text_style));
-                row = Row::default();
-            }
+        if cursor == Some(range.end) {
             row.flush(text_style);
             row.spans.push(Span::styled(" ", cursor_style));
-            cursor_row = rows.len();
         }
         rows.push(row.finish(text_style));
-        offset = end + 1;
     }
     (rows, cursor_row)
 }
@@ -220,7 +223,6 @@ pub(crate) fn field_rows(
 struct Row {
     spans: Vec<Span<'static>>,
     buf: String,
-    width: usize,
 }
 
 impl Row {
