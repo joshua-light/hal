@@ -128,7 +128,7 @@ pub(super) static MAPS: Keymaps = Keymaps {
         bind!(I::Pick(7), [ch('7')], join),
         bind!(I::Pick(8), [ch('8')], join),
         bind!(I::Pick(9), [ch('9')], join),
-        bind!(I::Open, [ch('o'), ENTER], "o/enter" => "open"),
+        bind!(I::Open, [ch('o'), ENTER], "o/enter" => "browser"),
         bind!(I::Resolve, [ch('d')], "resolve"),
         bind!(I::Seen, [SPACE, ch('x'), DEL], "space" => "seen"),
         bind!(I::HideGroup, [ch('X')], "hide PR"),

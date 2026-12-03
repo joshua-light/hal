@@ -5,6 +5,8 @@
 //! pick, as a session asking a question is; green when it waits for you to
 //! read it and act. The page ends on the newest word, so a long thread
 //! opens where the news is; `pgup` reads back.
+//!
+//! - `thread`: an item's conversation, comment by comment
 
 use crate::app::{App, Picked, Row};
 use crate::ui::common::Dot;
@@ -15,6 +17,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
+
+mod thread;
 
 pub(crate) fn render_inbox_body(frame: &mut Frame, area: Rect, app: &mut App) {
     app.render.split = Default::default();
@@ -153,7 +157,7 @@ fn group_line(group: &crate::inbox::Group, width: u16) -> Line<'static> {
 
 /// The selected item: framed with its dot and who has the newest word, its
 /// place on the right; inside, its group and the group's note, what it
-/// offers, then its body, shown from the end.
+/// offers, then its thread (see `thread`), shown from the end.
 fn render_page(frame: &mut Frame, split: Split, app: &mut App) {
     let Some(picked) = app.inbox.selected() else {
         return;
@@ -216,7 +220,7 @@ fn render_page(frame: &mut Frame, split: Split, app: &mut App) {
         inner.width,
         inner.height - head_h,
     );
-    let lines = crate::ui::markdown::render(&item.body, width);
+    let lines = thread::lines(item, width, crate::persist::now_unix_secs());
     let room = body.height as usize;
     let most = lines.len().saturating_sub(room);
     let scroll = &mut app.inbox.page_scroll;

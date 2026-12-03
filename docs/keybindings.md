@@ -192,7 +192,7 @@ On the page:
 |---|---|---|
 | `↑` `↓` | `j` `k` / `↓` `↑` | Select an item |
 | `1`–`9` | | Pick that option of the item's numbered question |
-| `Enter` / `o` | `o` / `Enter` | Open the item where it lives |
+| `Enter` / `o` | `o` / `Enter` | Open the item where it lives: the comment, in the browser |
 | `d` | | Resolve the item where it lives, when its source can |
 | `Space` / `Del` / `Bksp` / `x` | `Space` / `x` / `Del` | Mark the item seen: it leaves the list until it moves on |
 | `X` | | Hide every item of its group, each until it moves on |

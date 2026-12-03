@@ -11,10 +11,14 @@
 //!                              "title": "Should this be 3.0.0?",
 //!                              "where": "waitTasks.js:69", "who": "Claude",
 //!                              "url": "https://…", "body": "Markdown",
+//!                              "comments": [ { "who": "You", "mine": true,
+//!                                              "text": "Markdown",
+//!                                              "at": 1796219557 } ],
 //!                              "picks": 3 } ] } ] }
 //! ```
 //!
-//! Only `key` and `title` are required. An item's key names its current
+//! Only `key` and `title` are required. An item with `comments` is drawn as
+//! a thread, oldest first; `body` is for an item that is not one. An item's key names its current
 //! state, not just the thing: when the thing moves on (a new comment), the
 //! source gives it a new key, so an item you hid comes back. An item with
 //! `picks` offers numbered options, and a number key runs
@@ -66,12 +70,36 @@ pub struct Item {
     pub url: Option<String>,
     #[serde(default)]
     pub body: String,
+    /// The item as a conversation, oldest first. Empty for an item that is
+    /// not one; its `body` is shown instead.
+    #[serde(default)]
+    pub comments: Vec<Comment>,
     /// How many numbered options the item offers; 0 for none.
     #[serde(default)]
     pub picks: u8,
     /// Whether the source can close the item where it lives.
     #[serde(default)]
     pub resolvable: bool,
+}
+
+/// One word in an item's conversation.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Comment {
+    pub who: String,
+    /// Whether you wrote it.
+    #[serde(default)]
+    pub mine: bool,
+    /// Whether an agent wrote it, not a person.
+    #[serde(default)]
+    pub agent: bool,
+    /// A short label the source puts on it: a review's severity.
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub text: String,
+    /// When it was written, unix seconds.
+    #[serde(default)]
+    pub at: Option<i64>,
 }
 
 /// What you can do to an item through its source.
