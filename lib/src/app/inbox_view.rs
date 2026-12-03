@@ -1,7 +1,7 @@
 //! Inbox-tab state: what each source said last, the items you hid, and the
 //! cursor, which follows its item by key across polls.
 
-use crate::inbox::{Group, Hidden, Item, Listing};
+use crate::inbox::{Group, Hidden, Item, Listing, Section};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -26,9 +26,13 @@ pub struct Reading {
     pub error: Option<String>,
 }
 
-/// One line of the list: a group's heading, or an item under it.
+/// One line of the list: a section's heading and the gap before it, a
+/// group's heading, or an item.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row<'a> {
+    Gap,
+    /// A section's heading, and how many items are on show in it.
+    Section(&'a Section, usize),
     Group(&'a Group),
     Item(Picked<'a>),
 }
@@ -88,17 +92,34 @@ impl InboxView {
             .collect()
     }
 
-    /// The list as drawn: each group that has something to say, its items
-    /// under it.
+    /// The list as drawn: each section with something on show under its
+    /// heading, a gap before every one but the first; in it, each group
+    /// with something on show under its title, when it has one.
     pub fn rows(&self) -> Vec<Row<'_>> {
+        let items = self.items();
         let mut rows = Vec::new();
-        let mut last: Option<&Group> = None;
-        for picked in self.items() {
-            if !last.is_some_and(|g| std::ptr::eq(g, picked.group)) {
-                rows.push(Row::Group(picked.group));
-                last = Some(picked.group);
+        let mut section: Option<&Section> = None;
+        let mut group: Option<&Group> = None;
+        for (i, picked) in items.iter().enumerate() {
+            let here = picked.group.section.as_ref();
+            if let Some(entered) = here.filter(|_| here != section) {
+                if !rows.is_empty() {
+                    rows.push(Row::Gap);
+                }
+                let count = items[i..]
+                    .iter()
+                    .take_while(|p| p.group.section.as_ref() == here)
+                    .count();
+                rows.push(Row::Section(entered, count));
             }
-            rows.push(Row::Item(picked));
+            section = here;
+            if !group.is_some_and(|g| std::ptr::eq(g, picked.group)) {
+                if !picked.group.title.is_empty() {
+                    rows.push(Row::Group(picked.group));
+                }
+                group = Some(picked.group);
+            }
+            rows.push(Row::Item(*picked));
         }
         rows
     }
@@ -221,11 +242,57 @@ mod tests {
             .rows()
             .iter()
             .map(|r| match r {
+                Row::Gap => String::new(),
+                Row::Section(s, n) => format!("## {} {n}", s.name),
                 Row::Group(g) => format!("# {}", g.title),
                 Row::Item(p) => p.item.key.clone(),
             })
             .collect();
         assert_eq!(rows, ["# pr1", "a", "b", "# pr2", "c"]);
+    }
+
+    // Sections head their groups with a gap between them; a group with no
+    // title puts its items straight under its section.
+    #[test]
+    fn sections_head_their_groups_with_a_gap_between() {
+        let mut view = InboxView::default();
+        let mut listing = listing(&[("", &["r1", "r2"]), ("pr1", &["a"]), ("pr2", &["b"])]);
+        let prs = Section {
+            name: "PRs".into(),
+            icon: None,
+        };
+        let comments = Section {
+            name: "Comments".into(),
+            icon: None,
+        };
+        listing.groups[0].section = Some(prs);
+        listing.groups[1].section = Some(comments.clone());
+        listing.groups[2].section = Some(comments);
+        view.update("bb", Ok(listing), &["bb"]);
+        let rows: Vec<String> = view
+            .rows()
+            .iter()
+            .map(|r| match r {
+                Row::Gap => String::new(),
+                Row::Section(s, n) => format!("## {} {n}", s.name),
+                Row::Group(g) => format!("# {}", g.title),
+                Row::Item(p) => p.item.key.clone(),
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "## PRs 2",
+                "r1",
+                "r2",
+                "",
+                "## Comments 2",
+                "# pr1",
+                "a",
+                "# pr2",
+                "b"
+            ]
+        );
     }
 
     // The cursor follows its item when items above it leave, and stays at

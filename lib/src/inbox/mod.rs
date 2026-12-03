@@ -18,6 +18,10 @@
 //!                              "done": false } ] } ] }
 //! ```
 //!
+//! A group may name its `section` (`{"name": "PRs", "icon": ""}`): the
+//! list draws each section as a heading with a gap before it, and a group
+//! with an empty title puts its items straight under that heading.
+//!
 //! Only `key` and `title` are required. An item with `comments` is drawn as
 //! a thread, oldest first; `body` is for an item that is not one. An item's key names its current
 //! state, not just the thing: when the thing moves on (a new comment), the
@@ -45,7 +49,12 @@ pub struct Listing {
 /// Items that belong together: one pull request's threads.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 pub struct Group {
+    /// The heading over the items; empty for none.
+    #[serde(default)]
     pub title: String,
+    /// The part of the list the group belongs to.
+    #[serde(default)]
+    pub section: Option<Section>,
     #[serde(default)]
     pub url: Option<String>,
     /// A word about the group that is not an item: what someone else has
@@ -54,6 +63,15 @@ pub struct Group {
     pub note: Option<String>,
     #[serde(default)]
     pub items: Vec<Item>,
+}
+
+/// A part of the list: pull requests to review, comments to answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Section {
+    pub name: String,
+    /// A Nerd Font glyph ahead of the name.
+    #[serde(default)]
+    pub icon: Option<String>,
 }
 
 /// One thing that waits on you.

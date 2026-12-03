@@ -178,6 +178,11 @@ list` prints one JSON document:
                              "done": false } ] } ] }
 ```
 
+A group may also name its `section`, as `{"name": "PRs", "icon": ""}`:
+the list draws each section as a heading, with its icon and a count, and an
+empty line before it; a group with an empty `title` puts its items straight
+under that heading.
+
 Only `key` and `title` are required. hal draws each group as a heading over
 its items, and colours an item blue while it has `picks`, gray when it is
 `done` (you did your part, as with an approved review) and green otherwise.

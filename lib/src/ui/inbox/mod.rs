@@ -92,11 +92,14 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
         .unwrap_or(0);
     let scroll = &mut app.render.inbox_scroll;
     keep_row_in_view(scroll, selected_row, list_h);
-    // The first item of a group brings its heading into view with it.
-    if *scroll as usize == selected_row
-        && matches!(rows.get(selected_row.wrapping_sub(1)), Some(Row::Group(_)))
-    {
-        *scroll -= 1;
+    // The first item of a group or a section brings its headings into view
+    // with it.
+    let mut top = selected_row;
+    while top > 0 && !matches!(rows[top - 1], Row::Item(_) | Row::Gap) {
+        top -= 1;
+    }
+    if (*scroll as usize) > top && (*scroll as usize) <= selected_row {
+        *scroll = top as u16;
     }
     let first = *scroll as usize;
 
@@ -108,16 +111,26 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
     for (i, row) in rows.iter().enumerate().skip(first).take(list_h as usize) {
         let line = Rect::new(area.x, area.y + (i - first) as u16, area.width, 1);
         match row {
+            Row::Gap => targets.push(None),
+            Row::Section(section, count) => {
+                frame.render_widget(Paragraph::new(section_line(section, *count)), line);
+                targets.push(None);
+            }
             Row::Group(group) => {
                 frame.render_widget(Paragraph::new(group_line(group, area.width)), line);
                 targets.push(None);
             }
             Row::Item(picked) => {
                 let cursor = (i == selected_row).then(|| split.cursor_bg());
+                // Done is quieter: there is nothing left for you in it.
+                let name = match picked.item.done {
+                    true => LABEL_GRAY,
+                    false => Color::White,
+                };
                 let row = SidebarRow {
                     mark: dot(picked).span(),
                     name: picked.item.title.clone(),
-                    name_style: Style::default().fg(Color::White),
+                    name_style: Style::default().fg(name),
                 };
                 render_row(frame, line, row, cursor);
                 targets.push(Some((0, item_index)));
@@ -131,6 +144,24 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
         let band = Rect::new(area.x, area.y + list_h, area.width, area.height - list_h);
         frame.render_widget(Paragraph::new(errors), band);
     }
+}
+
+/// A section's heading: its icon and name in the accent, and how many
+/// items are on show in it.
+fn section_line(section: &crate::inbox::Section, count: usize) -> Line<'static> {
+    let style = Style::default()
+        .fg(accent_fg())
+        .add_modifier(Modifier::BOLD);
+    let mut spans = vec![Span::raw(" ")];
+    if let Some(icon) = section.icon.as_deref() {
+        spans.push(Span::styled(format!("{icon} "), style));
+    }
+    spans.push(Span::styled(section.name.clone(), style));
+    spans.push(Span::styled(
+        format!(" {count}"),
+        Style::default().fg(MUTED_TEXT),
+    ));
+    Line::from(spans)
 }
 
 /// A group's heading: its title, and its note after it while it fits.
