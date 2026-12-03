@@ -72,14 +72,37 @@ impl Source {
         })?;
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr);
+            log::warn!(
+                "inbox: `{} {}` {}: {}",
+                self.command,
+                args.join(" "),
+                ended(&out.status),
+                stderr.trim()
+            );
             let last = stderr.lines().rev().find(|l| !l.trim().is_empty());
-            return Err(format!(
-                "{}: {}",
-                self.name,
-                last.map(str::trim).unwrap_or("failed")
-            ));
+            let why = match last {
+                Some(line) => line.trim().to_string(),
+                None => format!("{} with no message", ended(&out.status)),
+            };
+            return Err(format!("{}: {}", self.name, why));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+}
+
+/// How a command that failed ended: its exit code, or the signal that
+/// killed it.
+fn ended(status: &std::process::ExitStatus) -> String {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return format!("killed by signal {signal}");
+        }
+    }
+    match status.code() {
+        Some(code) => format!("exited {code}"),
+        None => "ended".to_string(),
     }
 }
 
@@ -109,6 +132,19 @@ mod tests {
             "4|a b;$(x)@1+2|3"
         );
         assert_eq!(s.act("k", Act::Resolve).unwrap(), "3|k|");
+    }
+
+    // A source that dies without a word still says how it died.
+    #[test]
+    fn a_silent_failure_names_its_exit_code_or_signal() {
+        assert_eq!(
+            source("f() { exit 3; }; f").list().unwrap_err(),
+            "test: exited 3 with no message"
+        );
+        assert_eq!(
+            source("f() { kill -9 $$; }; f").list().unwrap_err(),
+            "test: killed by signal 9 with no message"
+        );
     }
 
     #[test]
