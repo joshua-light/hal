@@ -13,8 +13,8 @@ pub enum InboxCommand {
     Pick(u8),
     /// Close the selected item where it lives.
     Resolve,
-    /// Hide the selected item until it moves on.
-    Hide,
+    /// Mark the selected item seen: it leaves the list until it moves on.
+    Seen,
     /// Hide every item of the selected item's group, each until it moves on.
     HideGroup,
     /// Ask every source now instead of at the next poll.
@@ -38,10 +38,10 @@ impl App {
             Open => return self.inbox_open(),
             Pick(n) => return self.inbox_pick(n),
             Resolve => return self.inbox_resolve(),
-            Hide => {
+            Seen => {
                 if self.inbox.hide_selected() {
                     let n = self.inbox.hidden.len();
-                    self.set_status(format!("hidden until it moves on — {n} hidden"));
+                    self.set_status(format!("seen — back when it moves on · {n} seen"));
                 }
             }
             HideGroup => {
@@ -96,7 +96,7 @@ impl App {
             return Vec::new();
         };
         if !picked.item.resolvable {
-            self.set_status("its source can't resolve this item — x hides it".into());
+            self.set_status("its source can't resolve this item — space marks it seen".into());
             return Vec::new();
         }
         let effect = Effect::InboxAct {
@@ -181,7 +181,7 @@ mod tests {
             assert!(inbox(&mut app, InboxCommand::Resolve).is_empty());
             assert_eq!(
                 status(&app),
-                "its source can't resolve this item — x hides it"
+                "its source can't resolve this item — space marks it seen"
             );
             inbox(&mut app, InboxCommand::NavDown);
             assert_eq!(

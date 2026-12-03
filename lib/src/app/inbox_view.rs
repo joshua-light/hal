@@ -146,7 +146,8 @@ impl InboxView {
         }
     }
 
-    /// Hide the selected item until it moves on; the cursor stays put.
+    /// Mark the selected item seen: hidden until it moves on. The cursor
+    /// stays put.
     pub fn hide_selected(&mut self) -> bool {
         let Some(key) = self.selected().map(|p| p.item.key.clone()) else {
             return false;

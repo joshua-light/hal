@@ -180,8 +180,8 @@ and shows the selected item's `body` beside the list, scrolled to its end.
 A group's `note` is for what is not an item: work someone else has in hand.
 
 The key names an item's state, not only the thing: when a thread gets a
-new comment, its source gives it a new key. So `x` hides an item until it
-moves on (`X` hides its whole group), and the hidden keys (`~/.hal/inbox.json`) are dropped once no
+new comment, its source gives it a new key. So `Space` marks an item seen,
+which hides it until it moves on (`X` hides its whole group), and the hidden keys (`~/.hal/inbox.json`) are dropped once no
 source lists them.
 
 A number key on an item with `picks` runs `<command> act <key> pick <n>`,
