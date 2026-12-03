@@ -98,7 +98,7 @@ These work on every tab when no popup is open. `Ctrl+L` also works in popups.
 
 `Ctrl+Tab` needs a terminal that speaks the kitty keyboard protocol.
 
-Tabs run Inbox → Tasks → Sessions → Agents → Metrics; hal opens on Sessions.
+Tabs run Tasks → Inbox → Sessions → Agents → Metrics; hal opens on Sessions.
 Agents shows once `~/.hal/agents/` exists, unless
 `[harness].show_tab = false`. Inbox shows once `[inbox.sources]` names a
 source.
