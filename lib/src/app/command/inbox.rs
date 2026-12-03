@@ -1,5 +1,6 @@
 use super::Effect;
 use crate::app::App;
+use crate::inbox::Act;
 
 /// Inbox-tab commands ([`crate::inbox`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,8 +11,12 @@ pub enum InboxCommand {
     Open,
     /// `1`–`9`: pick that option of the selected item.
     Pick(u8),
+    /// Close the selected item where it lives.
+    Resolve,
     /// Hide the selected item until it moves on.
     Hide,
+    /// Hide every item of the selected item's group, each until it moves on.
+    HideGroup,
     /// Ask every source now instead of at the next poll.
     Refresh,
     /// Scroll the page beside the list toward its start, or back to its end.
@@ -32,10 +37,16 @@ impl App {
             PageDown => self.inbox.page_scroll = self.inbox.page_scroll.saturating_sub(PAGE),
             Open => return self.inbox_open(),
             Pick(n) => return self.inbox_pick(n),
+            Resolve => return self.inbox_resolve(),
             Hide => {
                 if self.inbox.hide_selected() {
                     let n = self.inbox.hidden.len();
                     self.set_status(format!("hidden until it moves on — {n} hidden"));
+                }
+            }
+            HideGroup => {
+                if let Some(group) = self.inbox.hide_selected_group() {
+                    self.set_status(format!("{group}: hidden until each item moves on"));
                 }
             }
             Refresh => {
@@ -71,12 +82,29 @@ impl App {
             self.set_status(msg);
             return Vec::new();
         }
-        let effect = Effect::InboxPick {
+        let effect = Effect::InboxAct {
             source: picked.source.to_string(),
             key: picked.item.key.clone(),
-            n,
+            act: Act::Pick(n),
         };
         self.set_status(format!("picking {n}…"));
+        vec![effect]
+    }
+
+    fn inbox_resolve(&mut self) -> Vec<Effect> {
+        let Some(picked) = self.inbox.selected() else {
+            return Vec::new();
+        };
+        if !picked.item.resolvable {
+            self.set_status("its source can't resolve this item — x hides it".into());
+            return Vec::new();
+        }
+        let effect = Effect::InboxAct {
+            source: picked.source.to_string(),
+            key: picked.item.key.clone(),
+            act: Act::Resolve,
+        };
+        self.set_status("resolving…".into());
         vec![effect]
     }
 }
@@ -120,10 +148,10 @@ mod tests {
             with_items(&mut app, vec![question("t@1", 3)]);
             assert_eq!(
                 inbox(&mut app, InboxCommand::Pick(2)),
-                vec![Effect::InboxPick {
+                vec![Effect::InboxAct {
                     source: "bb".into(),
                     key: "t@1".into(),
-                    n: 2
+                    act: Act::Pick(2)
                 }]
             );
             assert!(inbox(&mut app, InboxCommand::Pick(4)).is_empty());
@@ -138,6 +166,32 @@ mod tests {
             with_items(&mut app, vec![question("t@1", 0)]);
             assert!(inbox(&mut app, InboxCommand::Pick(1)).is_empty());
             assert_eq!(status(&app), "this item has no options to pick");
+        });
+    }
+
+    #[test]
+    fn resolve_asks_the_source_only_for_an_item_it_can_resolve() {
+        crate::test_util::with_temp_home(|| {
+            let (mut app, _rt) = app_with(vec![]);
+            let done = Item {
+                resolvable: true,
+                ..question("done@1", 0)
+            };
+            with_items(&mut app, vec![question("t@1", 0), done]);
+            assert!(inbox(&mut app, InboxCommand::Resolve).is_empty());
+            assert_eq!(
+                status(&app),
+                "its source can't resolve this item — x hides it"
+            );
+            inbox(&mut app, InboxCommand::NavDown);
+            assert_eq!(
+                inbox(&mut app, InboxCommand::Resolve),
+                vec![Effect::InboxAct {
+                    source: "bb".into(),
+                    key: "done@1".into(),
+                    act: Act::Resolve
+                }]
+            );
         });
     }
 

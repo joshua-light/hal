@@ -18,7 +18,9 @@
 //! state, not just the thing: when the thing moves on (a new comment), the
 //! source gives it a new key, so an item you hid comes back. An item with
 //! `picks` offers numbered options, and a number key runs
-//! `<command> act <key> pick <n>`, whose first line of stdout is the status.
+//! `<command> act <key> pick <n>`. An item that is `resolvable` can be
+//! closed where it lives: `<command> act <key> resolve`. The first line an
+//! act prints is the status.
 
 mod hidden;
 mod source;
@@ -67,6 +69,28 @@ pub struct Item {
     /// How many numbered options the item offers; 0 for none.
     #[serde(default)]
     pub picks: u8,
+    /// Whether the source can close the item where it lives.
+    #[serde(default)]
+    pub resolvable: bool,
+}
+
+/// What you can do to an item through its source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// Answer its numbered question with option `n`.
+    Pick(u8),
+    /// Close it where it lives: it is done.
+    Resolve,
+}
+
+impl Act {
+    /// The words after `act <key>` on the source's command line.
+    pub fn words(self) -> Vec<String> {
+        match self {
+            Act::Pick(n) => vec!["pick".into(), n.to_string()],
+            Act::Resolve => vec!["resolve".into()],
+        }
+    }
 }
 
 impl Item {

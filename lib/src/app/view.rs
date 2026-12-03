@@ -94,11 +94,12 @@ impl Tab {
     }
 }
 
+/// Inbox leads: what waits on you comes before what you are doing.
 pub const TABS: &[Tab] = &[
+    Tab::Inbox,
     Tab::Tasks,
     Tab::Sessions,
     Tab::Agents,
-    Tab::Inbox,
     Tab::Metrics,
 ];
 

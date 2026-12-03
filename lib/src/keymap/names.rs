@@ -135,6 +135,8 @@ impl Action for InboxCommand {
             I::NavUp => "up",
             I::Open => "open",
             I::Hide => "hide",
+            I::HideGroup => "hide_group",
+            I::Resolve => "resolve",
             I::Refresh => "refresh",
             I::PageUp => "page_up",
             I::PageDown => "page_down",

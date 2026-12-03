@@ -1,6 +1,6 @@
 //! A source: the command that says what waits on you, and acts on it.
 
-use super::Listing;
+use super::{Act, Listing};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -32,9 +32,12 @@ impl Source {
         Listing::parse(&self.run(&["list"])?)
     }
 
-    /// Pick option `n` of the item `key`; the source's word on it.
-    pub fn pick(&self, key: &str, n: u8) -> Result<String, String> {
-        let said = self.run(&["act", key, "pick", &n.to_string()])?;
+    /// Do `act` to the item `key`; the source's word on it.
+    pub fn act(&self, key: &str, act: Act) -> Result<String, String> {
+        let words = act.words();
+        let mut args = vec!["act", key];
+        args.extend(words.iter().map(String::as_str));
+        let said = self.run(&args)?;
         Ok(said.lines().next().unwrap_or_default().trim().to_string())
     }
 
@@ -101,7 +104,11 @@ mod tests {
     #[test]
     fn a_pick_passes_the_key_as_one_word() {
         let s = source(r#"f() { echo "$#|$2|$4"; }; f"#);
-        assert_eq!(s.pick("a b;$(x)@1+2", 3).unwrap(), "4|a b;$(x)@1+2|3");
+        assert_eq!(
+            s.act("a b;$(x)@1+2", Act::Pick(3)).unwrap(),
+            "4|a b;$(x)@1+2|3"
+        );
+        assert_eq!(s.act("k", Act::Resolve).unwrap(), "3|k|");
     }
 
     #[test]

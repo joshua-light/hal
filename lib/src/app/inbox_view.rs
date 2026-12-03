@@ -156,6 +156,17 @@ impl InboxView {
         true
     }
 
+    /// Hide every item of the selected item's group; its title, when there
+    /// was one. The cursor moves to the next group.
+    pub fn hide_selected_group(&mut self) -> Option<String> {
+        let picked = self.selected()?;
+        let title = picked.group.title.clone();
+        let keys: Vec<String> = picked.group.items.iter().map(|i| i.key.clone()).collect();
+        self.hidden.hide_all(keys.iter().map(String::as_str));
+        self.settle();
+        Some(title)
+    }
+
     /// Whether some source has answered, so an empty list means nothing waits.
     pub fn loaded(&self) -> bool {
         self.sources.values().any(|r| r.listing.is_some())
@@ -237,6 +248,28 @@ mod tests {
             assert_eq!(view.selected().unwrap().item.key, "u@1");
             view.update("bb", Ok(listing(&[("pr", &["t@2", "u@1"])])), &["bb"]);
             assert_eq!(keys(&view), ["t@2", "u@1"]);
+        });
+    }
+
+    #[test]
+    fn hiding_a_group_hides_each_of_its_items_and_moves_to_the_next() {
+        crate::test_util::with_temp_home(|| {
+            let mut view = InboxView::default();
+            view.update(
+                "bb",
+                Ok(listing(&[("pr1", &["a", "b"]), ("pr2", &["c"])])),
+                &["bb"],
+            );
+            view.nav(1);
+            assert_eq!(view.hide_selected_group().as_deref(), Some("pr1"));
+            assert_eq!(keys(&view), ["c"]);
+            assert_eq!(view.selected().unwrap().item.key, "c");
+            view.update(
+                "bb",
+                Ok(listing(&[("pr1", &["a", "b@2"]), ("pr2", &["c"])])),
+                &["bb"],
+            );
+            assert_eq!(keys(&view), ["b@2", "c"]);
         });
     }
 

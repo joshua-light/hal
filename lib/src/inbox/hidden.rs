@@ -38,7 +38,13 @@ impl Hidden {
     }
 
     pub fn hide(&mut self, key: &str) {
-        if self.keys.insert(key.to_string()) {
+        self.hide_all([key]);
+    }
+
+    pub fn hide_all<'a>(&mut self, keys: impl IntoIterator<Item = &'a str>) {
+        let before = self.keys.len();
+        self.keys.extend(keys.into_iter().map(str::to_string));
+        if self.keys.len() != before {
             self.save();
         }
     }

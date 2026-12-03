@@ -31,8 +31,8 @@ pub(crate) async fn apply_effect(
                 tokio::spawn(crate::workers::ask_inbox_source(scan_tx.clone(), source));
             }
         }
-        Effect::InboxPick { source, key, n } => {
-            crate::workers::spawn_inbox_pick(scan_tx.clone(), source, key, n)
+        Effect::InboxAct { source, key, act } => {
+            crate::workers::spawn_inbox_act(scan_tx.clone(), source, key, act)
         }
         Effect::BuildSessionIndex => {
             let tx = scan_tx.clone();

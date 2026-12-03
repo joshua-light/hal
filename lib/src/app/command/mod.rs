@@ -76,9 +76,13 @@ pub enum Effect {
     OpenExternal { target: String },
     /// Ask every Inbox source now ([`crate::inbox::Source::list`]).
     RefreshInbox,
-    /// Pick option `n` of an Inbox item through its source, then ask that
-    /// source again.
-    InboxPick { source: String, key: String, n: u8 },
+    /// Act on an Inbox item through its source, then ask that source
+    /// again.
+    InboxAct {
+        source: String,
+        key: String,
+        act: crate::inbox::Act,
+    },
 }
 
 impl App {

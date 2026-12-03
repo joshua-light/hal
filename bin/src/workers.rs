@@ -2,7 +2,7 @@
 //! on the tokio blocking pool and reports back as a [`ScanMsg`].
 
 use crate::scan_msg::ScanMsg;
-use hal_lib::inbox::Source;
+use hal_lib::inbox::{Act, Source};
 use hal_lib::sessions::{count, scanner, watcher};
 use hal_lib::{config, harness, metrics, models, send, spend, usage};
 use std::io;
@@ -138,18 +138,18 @@ pub(crate) async fn ask_inbox_source(tx: mpsc::Sender<ScanMsg>, source: Source) 
     .await;
 }
 
-/// Pick option `n` of `key` through its source, then ask the source again:
-/// the item it picked moves on.
-pub(crate) fn spawn_inbox_pick(tx: mpsc::Sender<ScanMsg>, source: String, key: String, n: u8) {
+/// Do `act` to `key` through its source, then ask the source again: the
+/// item it acted on moves on.
+pub(crate) fn spawn_inbox_act(tx: mpsc::Sender<ScanMsg>, source: String, key: String, act: Act) {
     let Some(source) = Source::all().into_iter().find(|s| s.name == source) else {
         return;
     };
     tokio::spawn(async move {
-        let picker = source.clone();
-        let said = tokio::task::spawn_blocking(move || picker.pick(&key, n))
+        let actor = source.clone();
+        let said = tokio::task::spawn_blocking(move || actor.act(&key, act))
             .await
             .unwrap_or_else(|e| Err(e.to_string()));
-        if !publish(&tx, ScanMsg::InboxPicked(said)).await {
+        if !publish(&tx, ScanMsg::InboxActed(said)).await {
             return;
         }
         ask_inbox_source(tx, source).await;

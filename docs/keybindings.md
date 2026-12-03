@@ -98,7 +98,7 @@ These work on every tab when no popup is open. `Ctrl+L` also works in popups.
 
 `Ctrl+Tab` needs a terminal that speaks the kitty keyboard protocol.
 
-Tabs run Tasks → Sessions → Agents → Inbox → Metrics; hal opens on Sessions.
+Tabs run Inbox → Tasks → Sessions → Agents → Metrics; hal opens on Sessions.
 Agents shows once `~/.hal/agents/` exists, unless
 `[harness].show_tab = false`. Inbox shows once `[inbox.sources]` names a
 source.
@@ -193,7 +193,9 @@ On the page:
 | `↑` `↓` | `j` `k` / `↓` `↑` | Select an item |
 | `1`–`9` | | Pick that option of the item's numbered question |
 | `Enter` / `o` | `o` / `Enter` | Open the item where it lives |
+| `d` | | Resolve the item where it lives, when its source can |
 | `Del` / `Bksp` / `x` | `x` / `Del` | Hide the item until it moves on |
+| `X` | | Hide every item of its group, each until it moves on |
 | `F5` / `r` | `r` | Ask every source now |
 | `PgUp` / `PgDn` | | Scroll the page back from its newest word, and forward |
 

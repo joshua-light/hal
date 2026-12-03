@@ -171,7 +171,7 @@ list` prints one JSON document:
                              "title": "Should this be 3.0.0?",
                              "where": "server.js:69", "who": "Claude",
                              "url": "https://…", "body": "Markdown",
-                             "picks": 3 } ] } ] }
+                             "picks": 3, "resolvable": true } ] } ] }
 ```
 
 Only `key` and `title` are required. hal draws each group as a heading over
@@ -181,12 +181,13 @@ A group's `note` is for what is not an item: work someone else has in hand.
 
 The key names an item's state, not only the thing: when a thread gets a
 new comment, its source gives it a new key. So `x` hides an item until it
-moves on, and the hidden keys (`~/.hal/inbox.json`) are dropped once no
+moves on (`X` hides its whole group), and the hidden keys (`~/.hal/inbox.json`) are dropped once no
 source lists them.
 
-A number key on an item with `picks` runs `<command> act <key> pick <n>`;
-the first line it prints is the status line, and the source is asked again
-at once. Anything on stderr and a non-zero exit is an error: hal keeps the
+A number key on an item with `picks` runs `<command> act <key> pick <n>`,
+and `d` on a `resolvable` item runs `<command> act <key> resolve`: the item
+is done, and the source closes it where it lives. The first line an act
+prints is the status line, and the source is asked again at once. Anything on stderr and a non-zero exit is an error: hal keeps the
 source's last listing and shows the error's last line under the list.
 
 ## Handing off to a fresh session
