@@ -12,8 +12,10 @@ pub struct InboxView {
     /// The selected item's key, and where it stood: when its item leaves,
     /// the cursor stays at that place.
     selected: Option<(String, usize)>,
-    /// Lines the page is scrolled up from its end, where the newest word is.
-    pub page_scroll: u16,
+    /// Lines the page is scrolled toward its start from where it opens: a
+    /// thread at its newest word, anything else at its top. Negative moves
+    /// toward the end.
+    pub page_scroll: i32,
 }
 
 /// A source's last answer. A failed poll keeps the listing before it, so a

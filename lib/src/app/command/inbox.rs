@@ -25,7 +25,7 @@ pub enum InboxCommand {
 }
 
 /// Lines a page key scrolls.
-const PAGE: u16 = 10;
+const PAGE: i32 = 10;
 
 impl App {
     pub(super) fn execute_inbox(&mut self, cmd: InboxCommand) -> Vec<Effect> {
@@ -33,8 +33,8 @@ impl App {
         match cmd {
             NavUp => self.inbox.nav(-1),
             NavDown => self.inbox.nav(1),
-            PageUp => self.inbox.page_scroll = self.inbox.page_scroll.saturating_add(PAGE),
-            PageDown => self.inbox.page_scroll = self.inbox.page_scroll.saturating_sub(PAGE),
+            PageUp => self.inbox.page_scroll += PAGE,
+            PageDown => self.inbox.page_scroll -= PAGE,
             Open => return self.inbox_open(),
             Pick(n) => return self.inbox_pick(n),
             Resolve => return self.inbox_resolve(),

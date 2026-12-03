@@ -171,12 +171,20 @@ list` prints one JSON document:
                              "title": "Should this be 3.0.0?",
                              "where": "server.js:69", "who": "Claude",
                              "url": "https://…", "body": "Markdown",
-                             "picks": 3, "resolvable": true } ] } ] }
+                             "comments": [ { "who": "You", "mine": true,
+                                             "agent": false, "text": "…",
+                                             "at": 1796219557 } ],
+                             "picks": 3, "resolvable": true,
+                             "done": false } ] } ] }
 ```
 
 Only `key` and `title` are required. hal draws each group as a heading over
-its items, colours an item blue while it has `picks` and green otherwise,
-and shows the selected item's `body` beside the list, scrolled to its end.
+its items, and colours an item blue while it has `picks`, gray when it is
+`done` (you did your part, as with an approved review) and green otherwise.
+Beside the list, an item with `comments` is drawn as a thread: each comment
+under a bar in its writer's colour (yours, an agent's, a person's), the
+earlier ones dimmed, the page opened at the newest. An item without them
+shows its `body` as Markdown, from the top.
 A group's `note` is for what is not an item: work someone else has in hand.
 
 The key names an item's state, not only the thing: when a thread gets a

@@ -14,7 +14,8 @@
 //!                              "comments": [ { "who": "You", "mine": true,
 //!                                              "text": "Markdown",
 //!                                              "at": 1796219557 } ],
-//!                              "picks": 3 } ] } ] }
+//!                              "picks": 3, "resolvable": true,
+//!                              "done": false } ] } ] }
 //! ```
 //!
 //! Only `key` and `title` are required. An item with `comments` is drawn as
@@ -80,6 +81,10 @@ pub struct Item {
     /// Whether the source can close the item where it lives.
     #[serde(default)]
     pub resolvable: bool,
+    /// Whether you already did your part (approved a review): it stays
+    /// listed, quieter.
+    #[serde(default)]
+    pub done: bool,
 }
 
 /// One word in an item's conversation.

@@ -3,8 +3,9 @@
 //!
 //! A row's dot says what the item wants: blue when it offers options to
 //! pick, as a session asking a question is; green when it waits for you to
-//! read it and act. The page ends on the newest word, so a long thread
-//! opens where the news is; `pgup` reads back.
+//! read it and act; gray when you already did your part. A thread's page
+//! opens on its newest word, where the news is, and `pgup` reads back; any
+//! other page opens at its top.
 //!
 //! - `thread`: an item's conversation, comment by comment
 
@@ -66,10 +67,12 @@ fn error_lines(app: &App) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// An item's dot: blue while it offers options, green otherwise.
+/// An item's dot: blue while it offers options, gray once you did your
+/// part, green otherwise.
 fn dot(picked: &Picked) -> Dot {
-    match picked.item.picks {
-        0 => Dot::Waiting,
+    match (picked.item.picks, picked.item.done) {
+        (0, true) => Dot::Resting,
+        (0, false) => Dot::Waiting,
         _ => Dot::Asking,
     }
 }
@@ -186,8 +189,15 @@ fn render_page(frame: &mut Frame, split: Split, app: &mut App) {
     let inner = Rect::new(inner.x + 1, inner.y, inner.width - 2, inner.height);
     let width = inner.width as usize;
 
+    // A thread lives in its group (a pull request); anything else is its
+    // own subject.
+    let thread = !item.comments.is_empty();
+    let subject = match thread {
+        true => &picked.group.title,
+        false => &item.title,
+    };
     let mut head = vec![Line::from(Span::styled(
-        crate::models::first_line_truncated(&picked.group.title, width),
+        crate::models::first_line_truncated(subject, width),
         Style::default()
             .fg(Color::White)
             .add_modifier(Modifier::BOLD),
@@ -222,10 +232,12 @@ fn render_page(frame: &mut Frame, split: Split, app: &mut App) {
     );
     let lines = thread::lines(item, width, crate::persist::now_unix_secs());
     let room = body.height as usize;
-    let most = lines.len().saturating_sub(room);
+    let most = lines.len().saturating_sub(room) as i32;
+    let opens_at = if thread { most } else { 0 };
     let scroll = &mut app.inbox.page_scroll;
-    *scroll = (*scroll as usize).min(most) as u16;
-    let start = most - *scroll as usize;
+    let start = (opens_at - *scroll).clamp(0, most);
+    *scroll = opens_at - start;
+    let start = start as usize;
     let shown: Vec<Line> = lines.into_iter().skip(start).take(room).collect();
     frame.render_widget(Paragraph::new(shown), body);
 }
@@ -233,7 +245,7 @@ fn render_page(frame: &mut Frame, split: Split, app: &mut App) {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::inbox::{Group, Item, Listing};
+    use crate::inbox::{Comment, Group, Item, Listing};
     use crate::ui::common::buffer_to_string;
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
@@ -258,13 +270,20 @@ mod tests {
                         title: "Is a duplicate branch acceptable?".into(),
                         place: Some("mod.rs:75".into()),
                         who: Some("Claude".into()),
-                        body: (1..=40).map(|n| format!("line {n}\n")).collect(),
+                        comments: vec![Comment {
+                            who: "Claude".into(),
+                            agent: true,
+                            text: (1..=40).map(|n| format!("line {n}\n")).collect(),
+                            ..Default::default()
+                        }],
                         picks: 3,
                         ..Default::default()
                     },
                     Item {
                         key: "b@1".into(),
-                        title: "Fixed in abc".into(),
+                        title: "repo#7 Review me".into(),
+                        body: (1..=40).map(|n| format!("para {n}\n")).collect(),
+                        done: true,
                         ..Default::default()
                     },
                 ],
@@ -293,6 +312,33 @@ mod tests {
                 app.render.split.rows[..3],
                 [None, Some((0, 0)), Some((0, 1))]
             );
+        });
+    }
+
+    // A page that is not a thread opens at its top, under its own title;
+    // an item you did your part on is gray.
+    #[test]
+    fn a_plain_page_opens_at_its_top_under_its_own_title() {
+        crate::test_util::with_temp_home(|| {
+            let mut app = App::new();
+            app.inbox.update("bb", Ok(listing()), &["bb"]);
+            app.inbox.nav(1);
+            let out = render(&mut app, 120, 16);
+            assert!(out.contains("│ repo#7 Review me"), "{out}");
+            assert!(out.contains("para 1 ") && !out.contains("para 40"), "{out}");
+            assert_eq!(
+                dot(&app.inbox.selected().unwrap()),
+                crate::ui::common::Dot::Resting
+            );
+
+            // pgdn reads on; it stops at the end.
+            for _ in 0..10 {
+                app.execute(crate::app::Command::Inbox(
+                    crate::app::InboxCommand::PageDown,
+                ));
+            }
+            let out = render(&mut app, 120, 16);
+            assert!(out.contains("para 40") && !out.contains("para 1 "), "{out}");
         });
     }
 
