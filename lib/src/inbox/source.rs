@@ -1,6 +1,9 @@
-//! A source: the command that says what waits on you, and acts on it.
+//! A source: the program that says what waits on you, and acts on it.
 
-use super::{Act, Listing};
+use super::settings;
+use super::{Act, Listing, Plugin};
+use crate::config::{Runs, SourceConfig};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -10,23 +13,34 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 /// An explanation may be written by a model: it gets longer.
 const EXPLAIN_TIMEOUT: Duration = Duration::from_secs(300);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a source reads its settings from: the JSON of its table, every
+/// secret in it read.
+pub const SETTINGS_ENV: &str = "HAL_INBOX_SETTINGS";
+/// A folder of the source's own, `~/.hal/inbox/<name>`, for what it keeps
+/// between runs. It may not exist yet.
+pub const STATE_ENV: &str = "HAL_INBOX_STATE";
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Source {
     pub name: String,
-    pub command: String,
+    config: SourceConfig,
 }
 
 impl Source {
+    pub fn new(name: impl Into<String>, config: SourceConfig) -> Source {
+        Source {
+            name: name.into(),
+            config,
+        }
+    }
+
     /// Every source in `[inbox.sources]`, in name order.
     pub fn all() -> Vec<Source> {
         crate::config::get()
             .inbox
             .sources
             .iter()
-            .map(|(name, command)| Source {
-                name: name.clone(),
-                command: command.clone(),
-            })
+            .map(|(name, config)| Source::new(name, config.clone()))
             .collect()
     }
 
@@ -52,15 +66,31 @@ impl Source {
         Ok(said.lines().next().unwrap_or_default().trim().to_string())
     }
 
-    /// Run the command with `args` after it, and its stdout. The command is
+    /// The shell text that runs the source: its own command, or the
+    /// plugin's.
+    fn program(&self) -> Result<String, String> {
+        match &self.config.runs {
+            Runs::Command(command) => Ok(command.clone()),
+            Runs::Plugin(name) => Plugin::named(name)?.command(),
+        }
+    }
+
+    fn state(&self) -> Option<PathBuf> {
+        crate::platform::paths::hal_home().map(|h| h.join("inbox").join(&self.name))
+    }
+
+    /// Run the program with `args` after it, and its stdout. The program is
     /// shell text (`python3 ~/x.py`); the arguments reach it as words of
     /// their own, never through the shell's parser.
     fn run(&self, args: &[&str], timeout: Duration) -> Result<String, String> {
+        let failed = |e: String| format!("{}: {e}", self.name);
+        let program = self.program().map_err(failed)?;
+        let settings = settings::resolved(&self.config.settings).map_err(failed)?;
         #[cfg(unix)]
         let mut cmd = {
             let mut c = Command::new("sh");
             c.arg("-c")
-                .arg(format!("{} \"$@\"", self.command))
+                .arg(format!("{program} \"$@\""))
                 .arg(&self.name)
                 .args(args);
             c
@@ -68,9 +98,13 @@ impl Source {
         #[cfg(windows)]
         let mut cmd = {
             let mut c = Command::new("cmd");
-            c.arg("/C").arg(&self.command).args(args);
+            c.arg("/C").arg(&program).args(args);
             c
         };
+        cmd.env(SETTINGS_ENV, settings.to_string());
+        if let Some(state) = self.state() {
+            cmd.env(STATE_ENV, state);
+        }
         cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -85,7 +119,7 @@ impl Source {
             let stderr = String::from_utf8_lossy(&out.stderr);
             log::warn!(
                 "inbox: `{} {}` {}: {}",
-                self.command,
+                program,
                 args.join(" "),
                 ended(&out.status),
                 stderr.trim()
@@ -122,10 +156,18 @@ mod tests {
     use super::*;
 
     fn source(command: &str) -> Source {
-        Source {
-            name: "test".into(),
-            command: command.into(),
-        }
+        with(command, "")
+    }
+
+    /// A source running `command`, with the settings `settings` (TOML).
+    fn with(command: &str, settings: &str) -> Source {
+        Source::new(
+            "test",
+            SourceConfig {
+                runs: Runs::Command(command.into()),
+                settings: settings.parse().unwrap(),
+            },
+        )
     }
 
     #[test]
@@ -172,5 +214,38 @@ mod tests {
     fn a_failing_source_says_its_last_word() {
         let s = source("f() { echo 'Traceback' >&2; echo 'KeyError: x' >&2; exit 1; }; f");
         assert_eq!(s.list().unwrap_err(), "test: KeyError: x");
+    }
+
+    #[test]
+    fn a_source_reads_its_settings_as_json() {
+        let s = with(
+            r#"f() { printf '%s\n' "$HAL_INBOX_SETTINGS"; }; f"#,
+            "url = \"https://x\"",
+        );
+        assert_eq!(s.act("k", Act::Resolve).unwrap(), r#"{"url":"https://x"}"#);
+    }
+
+    #[test]
+    fn a_setting_that_cannot_be_read_fails_the_source_before_it_runs() {
+        let s = with(
+            "f() { echo ran; }; f",
+            "token = { env = \"HAL_TEST_INBOX_NONE\" }",
+        );
+        assert_eq!(
+            s.list().unwrap_err(),
+            "test: token: $HAL_TEST_INBOX_NONE is not set"
+        );
+    }
+
+    #[test]
+    fn an_unknown_plugin_fails_the_source() {
+        let s = Source::new(
+            "test",
+            SourceConfig {
+                runs: Runs::Plugin("gitlab".into()),
+                settings: Default::default(),
+            },
+        );
+        assert!(s.list().unwrap_err().starts_with("test: no plugin gitlab"));
     }
 }

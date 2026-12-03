@@ -1,8 +1,10 @@
 //! The Inbox: what waits on you, read from the sources you configure.
 //!
-//! A source is a command under `[inbox.sources]`. hal knows nothing of what
-//! it reads (a code host, a tracker); it runs `<command> list` and reads one
-//! JSON document from its stdout:
+//! A source is a program under `[inbox.sources.<name>]`: your own `command`,
+//! or a [`Plugin`] hal ships, which is the same thing written for you. hal
+//! knows nothing of what it reads (a code host, a tracker); it hands the
+//! source its settings and runs `<command> list`, and reads one JSON
+//! document from its stdout:
 //!
 //! ```json
 //! { "groups": [ { "title": "repo#12 Fix the thing", "url": "https://…",
@@ -37,10 +39,13 @@
 //! the item's page.
 
 mod hidden;
+mod plugin;
+mod settings;
 mod source;
 
 pub use hidden::Hidden;
-pub use source::Source;
+pub use plugin::Plugin;
+pub use source::{Source, SETTINGS_ENV, STATE_ENV};
 
 use serde::Deserialize;
 

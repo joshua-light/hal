@@ -183,21 +183,96 @@ Persistent agents (the Agents tab).
 
 ## `[inbox]`
 
-The Inbox tab. Each source is a command; the tab shows once there is one.
-How a source answers is in the [guide](guide.md#inbox-sources).
+The Inbox tab. It shows once there is a source.
 
 ```toml
 [inbox]
 poll_secs = 60
-
-[inbox.sources]
-reviews = "python3 ~/.hal/inbox/reviews/inbox.py"
 ```
 
 | Key | Default | Meaning |
 |---|---|---|
-| `sources` | none | Source name to shell command. |
 | `poll_secs` | `60` | How often every source is asked again (minimum 10). `r` asks at once. |
+
+### `[inbox.sources.<name>]`
+
+A source runs one of two things: a `plugin` that hal ships, or your own
+`command`, which answers as the [guide](guide.md#inbox-sources) says. Every
+other key of the table is a setting, which the source reads as JSON from
+`HAL_INBOX_SETTINGS`.
+
+```toml
+[inbox.sources.reviews]
+plugin = "bitbucket-server"
+url = "https://bitbucket.example.com"
+token = { keychain = "bitbucket" }
+
+[inbox.sources.mine]
+command = "python3 ~/inbox.py"
+```
+
+A setting can be read when the source runs, so a token need not be in this
+file:
+
+| Written as | Read from |
+|---|---|
+| `{ env = "NAME" }` | the environment variable `NAME` |
+| `{ keychain = "service" }` | the keychain item with that service: macOS `security`, Linux `secret-tool` |
+| `{ keychain = "service", account = "name" }` | … and that account |
+
+A setting that cannot be read fails the source with its name, before the
+source runs. A source may keep files in `~/.hal/inbox/<name>/`
+(`HAL_INBOX_STATE`).
+
+#### `bitbucket-server`
+
+Bitbucket Server and Data Center (not Bitbucket Cloud). The PRs section
+lists every open pull request you review: drafts are left out, and so are
+the ones you approved, until someone pushes after your approval. The
+Comments section lists the open threads that wait on you, a group per pull
+request:
+
+- On your own pull request, a thread waits on you when someone else has the
+  newest word.
+- On a pull request you review, a thread waits on you when you spoke in it
+  and someone else has the newest word.
+
+A number key reacts to a question with that keycap (:one:), `d` resolves the
+thread (and its task, when its root is one), `e` explains the pull request.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `url` | required | The server, `https://bitbucket.example.com`. |
+| `token` | required | Your HTTP access token. Write it as a secret (above). |
+| `fixed` | none | Words that open a reply reporting a fix (`["Fixed", "Done in"]`): such a reply asks nothing of you. |
+| `strip` | none | Bylines a tool signs comments with, left out wherever a comment is shown. |
+| `explain` | none | A shell command that reads a prompt on stdin and prints Markdown, as `claude -p --model claude-sonnet-5-5`. Without it, `e` does nothing. Answers are kept until the title or description changes. |
+| `agents` | none | Agents that post comments, under your name or another's (below). |
+
+An agent is known by how it signs: `opens`, `ends` or both, each one text or
+a list. A comment is the first agent's whose signature it carries, and is
+shown without that signature (an `opens` that is a heading takes its whole
+line). Each agent has a `role`:
+
+| Role | What its comments mean |
+|---|---|
+| `fixer` | It answers reviewers on your pull requests. When it asks, it lists numbered options (`1. …`); its question waits on you, and a keycap reaction picks an option. Anything else it says asks nothing. With a fixer, the threads on your own pull requests that wait on it are counted ("3 with Claude"), not listed. |
+| `reviewer` | It posts findings. A finding is not your word even under your name; on another's pull request it waits on that author. Its `tag`, a regular expression, lifts a label out of the finding: the groups it captures, joined by ` · `. |
+| `bookkeeping` | No one's word, as a service account's: a thread it opens or ends is not listed. |
+
+```toml
+[[inbox.sources.reviews.agents]]
+name = "Claude"
+role = "fixer"
+opens = "#### Automated Fix"
+ends = "_by Claude_"
+
+[[inbox.sources.reviews.agents]]
+name = "Automated review"
+role = "reviewer"
+opens = "#### Review by "
+tag = '^\*\*\[(\w+)\]\*\*'
+```
 
 ## `[keymap.<place>]`
 

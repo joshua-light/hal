@@ -42,6 +42,9 @@ jobs:
       - name: Broker tests
         run: python3 -m unittest discover -s broker/tests -p 'test_resource*.py'
 
+      - name: Inbox plugin tests
+        run: python3 -m unittest discover -s plugins/inbox/bitbucket-server
+
   cross-check:
     name: cross-check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

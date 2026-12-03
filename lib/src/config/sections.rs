@@ -314,16 +314,61 @@ impl Default for HarnessConfig {
 /// ```toml
 /// [inbox]
 /// poll_secs = 60
-/// [inbox.sources]
-/// bitbucket = "python3 ~/.hal/inbox/bitbucket/inbox.py"
+///
+/// [inbox.sources.reviews]
+/// plugin = "bitbucket-server"
+/// url = "https://bitbucket.example.com"
+/// token = { keychain = "bitbucket" }
+///
+/// [inbox.sources.mine]
+/// command = "python3 ~/inbox.py"
 /// ```
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct InboxConfig {
-    /// Source name to command. The tab shows while there is one.
-    pub sources: BTreeMap<String, String>,
+    /// Source name to how it runs. The tab shows while there is one.
+    pub sources: BTreeMap<String, SourceConfig>,
     /// How often every source is asked again.
     pub poll_secs: u64,
+}
+
+/// `[inbox.sources.<name>]`: what runs, and the settings it reads. Every key
+/// but `command` or `plugin` is a setting.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(try_from = "toml::Table")]
+pub struct SourceConfig {
+    pub runs: Runs,
+    pub settings: toml::Table,
+}
+
+impl TryFrom<toml::Table> for SourceConfig {
+    type Error = String;
+
+    fn try_from(mut settings: toml::Table) -> Result<Self, String> {
+        let mut text = |key: &str| match settings.remove(key) {
+            None => Ok(None),
+            Some(toml::Value::String(s)) => Ok(Some(s)),
+            Some(_) => Err(format!("{key} is text")),
+        };
+        let runs = match (text("command")?, text("plugin")?) {
+            (Some(command), None) => Runs::Command(command),
+            (None, Some(plugin)) => Runs::Plugin(plugin),
+            (Some(_), Some(_)) => {
+                return Err("a source runs a command or a plugin, not both".into())
+            }
+            (None, None) => return Err("a source needs a command or a plugin".into()),
+        };
+        Ok(SourceConfig { runs, settings })
+    }
+}
+
+/// What a source runs: exactly one of the two.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Runs {
+    /// Your own program: shell text, `python3 ~/inbox.py`.
+    Command(String),
+    /// A source hal ships, by name: `bitbucket-server`.
+    Plugin(String),
 }
 
 impl InboxConfig {
@@ -384,5 +429,43 @@ mod tests {
         assert_eq!(cfg.inactive.orphan_relist_secs, 5);
         // Sibling fields keep their defaults.
         assert_eq!(cfg.inactive.max_per_project, 5);
+    }
+
+    #[test]
+    fn a_source_runs_a_command_or_a_plugin_and_the_rest_is_its_settings() {
+        use super::Runs;
+        let src = r#"
+            [inbox.sources.reviews]
+            plugin = "bitbucket-server"
+            url = "https://example.com"
+            token = { env = "TOKEN" }
+
+            [inbox.sources.mine]
+            command = "python3 x.py"
+        "#;
+        let cfg: Config = toml::from_str(src).unwrap();
+        let reviews = &cfg.inbox.sources["reviews"];
+        assert_eq!(reviews.runs, Runs::Plugin("bitbucket-server".into()));
+        assert_eq!(
+            reviews.settings.keys().collect::<Vec<_>>(),
+            ["token", "url"]
+        );
+        assert_eq!(
+            cfg.inbox.sources["mine"].runs,
+            Runs::Command("python3 x.py".into())
+        );
+    }
+
+    #[test]
+    fn a_source_that_runs_nothing_is_a_mistake() {
+        let src = "[inbox.sources.reviews]\nurl = \"https://example.com\"";
+        assert!(toml::from_str::<Config>(src).is_err());
+    }
+
+    #[test]
+    fn a_source_runs_one_thing_not_two() {
+        let src = "[inbox.sources.r]\ncommand = \"x\"\nplugin = \"bitbucket-server\"";
+        let parsed = toml::from_str::<Config>(src);
+        assert!(parsed.is_err(), "{:?}", parsed.map(|c| c.inbox.sources));
     }
 }

@@ -161,8 +161,15 @@ Commands and the folder layout: `hal help agent` and
 ## Inbox sources
 
 The Inbox lists what waits on you in other tools, without hal knowing those
-tools: each source in `[inbox.sources]` is a command hal runs. `<command>
-list` prints one JSON document:
+tools: each source under `[inbox.sources]` is a program hal runs. It is a
+plugin hal ships (`bitbucket-server`, set up in
+[configuration](configuration.md#inboxsourcesname)), or your own `command`.
+Both speak the same protocol, and a plugin is no more than a command hal
+wrote for you. A source reads its settings, the other keys of its table, as
+JSON from `HAL_INBOX_SETTINGS`, and may keep files in the folder
+`HAL_INBOX_STATE` names.
+
+`<command> list` prints one JSON document:
 
 ```json
 { "groups": [ { "title": "repo#12 Fix the thing", "url": "https://…",
@@ -207,7 +214,7 @@ prints is the status line, and the source is asked again at once. `e` on an
 `explainable` item runs `<command> explain <key>` and shows the Markdown it
 prints in place of the item's page; `e` again shows the item. hal keeps the
 answer while the item is listed, so the source is asked once; a source that
-caches its answers (the Bitbucket one keys them by the PR's description)
+caches its answers (`bitbucket-server` keys them by the PR's description)
 makes the next ask cheap too. Anything on stderr and a non-zero exit is an error: hal keeps the
 source's last listing and shows the error's last line under the list.
 

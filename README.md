@@ -33,7 +33,8 @@ function) to `hal-new` yourself: until you do, new sessions exit at once.
   key away: a number answers an item's numbered question, `d` resolves it,
   `Space` marks it seen until it moves on, `e` explains it in plain
   words, `o` opens it.
-  Shown once `[inbox.sources]` names a source.
+  Shown once `[inbox.sources]` names a source: a plugin hal ships
+  (`bitbucket-server`) or your own command.
 - **Metrics**: tokens, cost, interrupted tools and context growth across
   every transcript on disk.
 
