@@ -15,12 +15,15 @@
 //!                                              "text": "Markdown",
 //!                                              "at": 1796219557 } ],
 //!                              "picks": 3, "resolvable": true,
+//!                              "explainable": true,
 //!                              "done": false } ] } ] }
 //! ```
 //!
 //! A group may name its `section` (`{"name": "PRs", "icon": ""}`): the
 //! list draws each section as a heading with a gap before it, and a group
-//! with an empty title puts its items straight under that heading.
+//! with an empty title puts its items straight under that heading. A group
+//! may also name its `project`: groups in a row with the same project share
+//! one heading inside their section.
 //!
 //! Only `key` and `title` are required. An item with `comments` is drawn as
 //! a thread, oldest first; `body` is for an item that is not one. An item's key names its current
@@ -29,7 +32,9 @@
 //! `picks` offers numbered options, and a number key runs
 //! `<command> act <key> pick <n>`. An item that is `resolvable` can be
 //! closed where it lives: `<command> act <key> resolve`. The first line an
-//! act prints is the status.
+//! act prints is the status. An item that is `explainable` can be told in
+//! plain words: `<command> explain <key>` prints Markdown, shown in place of
+//! the item's page.
 
 mod hidden;
 mod source;
@@ -103,6 +108,9 @@ pub struct Item {
     /// Whether the source can close the item where it lives.
     #[serde(default)]
     pub resolvable: bool,
+    /// Whether the source can tell what the item is about in plain words.
+    #[serde(default)]
+    pub explainable: bool,
     /// Whether you already did your part (approved a review): it stays
     /// listed, quieter.
     #[serde(default)]

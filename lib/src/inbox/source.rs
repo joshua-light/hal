@@ -7,6 +7,8 @@ use std::time::Duration;
 /// A source gets this long to answer; a hung one fails, and the next poll
 /// tries again.
 const TIMEOUT: Duration = Duration::from_secs(120);
+/// An explanation may be written by a model: it gets longer.
+const EXPLAIN_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
@@ -29,7 +31,16 @@ impl Source {
     }
 
     pub fn list(&self) -> Result<Listing, String> {
-        Listing::parse(&self.run(&["list"])?)
+        Listing::parse(&self.run(&["list"], TIMEOUT)?)
+    }
+
+    /// What the item `key` is about, in plain words: Markdown.
+    pub fn explain(&self, key: &str) -> Result<String, String> {
+        let said = self.run(&["explain", key], EXPLAIN_TIMEOUT)?;
+        match said.trim() {
+            "" => Err(format!("{}: explained nothing", self.name)),
+            text => Ok(text.to_string()),
+        }
     }
 
     /// Do `act` to the item `key`; the source's word on it.
@@ -37,14 +48,14 @@ impl Source {
         let words = act.words();
         let mut args = vec!["act", key];
         args.extend(words.iter().map(String::as_str));
-        let said = self.run(&args)?;
+        let said = self.run(&args, TIMEOUT)?;
         Ok(said.lines().next().unwrap_or_default().trim().to_string())
     }
 
     /// Run the command with `args` after it, and its stdout. The command is
     /// shell text (`python3 ~/x.py`); the arguments reach it as words of
     /// their own, never through the shell's parser.
-    fn run(&self, args: &[&str]) -> Result<String, String> {
+    fn run(&self, args: &[&str], timeout: Duration) -> Result<String, String> {
         #[cfg(unix)]
         let mut cmd = {
             let mut c = Command::new("sh");
@@ -63,11 +74,11 @@ impl Source {
         cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let out = crate::title::run_with_timeout(cmd, TIMEOUT).ok_or_else(|| {
+        let out = crate::title::run_with_timeout(cmd, timeout).ok_or_else(|| {
             format!(
                 "{}: no answer in {}s, or it did not start",
                 self.name,
-                TIMEOUT.as_secs()
+                timeout.as_secs()
             )
         })?;
         if !out.status.success() {
@@ -132,6 +143,16 @@ mod tests {
             "4|a b;$(x)@1+2|3"
         );
         assert_eq!(s.act("k", Act::Resolve).unwrap(), "3|k|");
+    }
+
+    #[test]
+    fn an_explanation_is_what_the_source_prints() {
+        let s = source(r#"f() { [ "$1" = explain ] && printf '  It fixes %s.\n\n' "$2"; }; f"#);
+        assert_eq!(s.explain("k 1").unwrap(), "It fixes k 1.");
+        assert_eq!(
+            source("f() { :; }; f").explain("k").unwrap_err(),
+            "test: explained nothing"
+        );
     }
 
     // A source that dies without a word still says how it died.

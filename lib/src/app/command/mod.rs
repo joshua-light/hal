@@ -83,6 +83,8 @@ pub enum Effect {
         key: String,
         act: crate::inbox::Act,
     },
+    /// Ask an Inbox item's source to explain it in plain words.
+    InboxExplain { source: String, key: String },
 }
 
 impl App {

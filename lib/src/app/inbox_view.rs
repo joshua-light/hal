@@ -2,7 +2,7 @@
 //! cursor, which follows its item by key across polls.
 
 use crate::inbox::{Group, Hidden, Item, Listing, Section};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub struct InboxView {
@@ -16,6 +16,20 @@ pub struct InboxView {
     /// thread at its newest word, anything else at its top. Negative moves
     /// toward the end.
     pub page_scroll: i32,
+    /// What sources said when asked to explain an item, by item key; kept
+    /// while the item is listed.
+    explanations: BTreeMap<String, Explanation>,
+    /// The items whose page shows their explanation instead.
+    explained: BTreeSet<String>,
+}
+
+/// An item told in plain words by its source.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Explanation {
+    /// The source is at it.
+    Asked,
+    Said(String),
+    Failed(String),
 }
 
 /// A source's last answer. A failed poll keeps the listing before it, so a
@@ -68,7 +82,50 @@ impl InboxView {
             let listed: Vec<String> = self.listed().map(|p| p.item.key.clone()).collect();
             self.hidden.keep_only(listed.iter().map(String::as_str));
         }
+        let listed: BTreeSet<String> = self.listed().map(|p| p.item.key.clone()).collect();
+        self.explanations.retain(|key, _| listed.contains(key));
+        self.explained.retain(|key| listed.contains(key));
         self.settle();
+    }
+
+    /// Show the selected item's explanation in place of its page, or its
+    /// page again. True when the source must be asked: it has not explained
+    /// the item yet, or failed to.
+    pub fn toggle_explanation(&mut self) -> bool {
+        let Some(key) = self.selected().map(|p| p.item.key.clone()) else {
+            return false;
+        };
+        self.page_scroll = 0;
+        if self.explained.remove(&key) {
+            return false;
+        }
+        self.explained.insert(key.clone());
+        let ask = !matches!(
+            self.explanations.get(&key),
+            Some(Explanation::Asked | Explanation::Said(_))
+        );
+        if ask {
+            self.explanations.insert(key, Explanation::Asked);
+        }
+        ask
+    }
+
+    /// Adopt what a source said when asked to explain `key`.
+    pub fn adopt_explanation(&mut self, key: String, answer: Result<String, String>) {
+        let explanation = match answer {
+            Ok(text) => Explanation::Said(text),
+            Err(e) => Explanation::Failed(e),
+        };
+        self.explanations.insert(key, explanation);
+    }
+
+    /// The explanation the page shows for `key` instead of the item, when
+    /// it shows one.
+    pub fn explanation(&self, key: &str) -> Option<&Explanation> {
+        match self.explained.contains(key) {
+            true => self.explanations.get(key),
+            false => None,
+        }
     }
 
     /// Every item every source lists, hidden or not, in source order.
@@ -95,7 +152,7 @@ impl InboxView {
 
     /// The list as drawn: each section with something on show under its
     /// heading, a gap before every one but the first; in it, each project
-    /// under its name, and each group with something on show under its
+    /// under its name, a gap before every one but the first, and each group with something on show under its
     /// title, when it has one.
     pub fn rows(&self) -> Vec<Row<'_>> {
         let items = self.items();
@@ -120,6 +177,10 @@ impl InboxView {
                 let project = picked.group.project.as_deref();
                 let before = group.and_then(|g| g.project.as_deref());
                 if let Some(name) = project.filter(|_| moved || project != before) {
+                    // Projects in one section stand apart, as sections do.
+                    if !moved {
+                        rows.push(Row::Gap);
+                    }
                     rows.push(Row::Project(name));
                 }
                 if !picked.group.title.is_empty() {
@@ -305,8 +366,8 @@ mod tests {
         );
     }
 
-    // Groups in a row with the same project share one heading; a section
-    // starts its projects over.
+    // Groups in a row with the same project share one heading, with a gap
+    // between projects; a section starts its projects over.
     #[test]
     fn a_project_heads_its_groups_once() {
         let mut view = InboxView::default();
@@ -347,6 +408,7 @@ mod tests {
                 "## PRs 2",
                 "+ core",
                 "r1",
+                "",
                 "+ web",
                 "r2",
                 "",

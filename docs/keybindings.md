@@ -196,6 +196,7 @@ On the page:
 | `d` | | Resolve the item where it lives, when its source can |
 | `Space` / `Del` / `Bksp` / `x` | `Space` / `x` / `Del` | Mark the item seen: it leaves the list until it moves on |
 | `X` | | Hide every item of its group, each until it moves on |
+| `e` | `e` | Show the item explained in plain words by its source, or the item again |
 | `F5` / `r` | `r` | Ask every source now |
 | `PgUp` / `PgDn` | | Scroll the page back from its newest word, and forward |
 

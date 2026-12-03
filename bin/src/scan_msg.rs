@@ -32,6 +32,11 @@ pub(crate) enum ScanMsg {
     },
     /// A source's word on an act: the status line, success or failure.
     InboxActed(Result<String, String>),
+    /// What a source said when asked to explain the item `key`.
+    InboxExplained {
+        key: String,
+        answer: Result<String, String>,
+    },
     /// A persistent agent finished a tick; carries its status-bar line.
     HarnessTick(harness::supervisor::TickReport),
     /// Result of a `send::send_prompt` run off the event-loop thread (see
@@ -103,6 +108,12 @@ pub(crate) fn apply_scan_msg(app: &mut App, msg: ScanMsg, titles: &Titles) -> bo
             Ok(line) => app.set_status(line),
             Err(e) => app.set_error(e),
         },
+        ScanMsg::InboxExplained { key, answer } => {
+            if let Err(e) = &answer {
+                app.set_error(e.clone());
+            }
+            app.inbox.adopt_explanation(key, answer);
+        }
         ScanMsg::HarnessTick(report) => {
             if !report.ok {
                 app.set_status(report.status);

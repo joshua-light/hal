@@ -17,6 +17,9 @@ pub enum InboxCommand {
     Seen,
     /// Hide every item of the selected item's group, each until it moves on.
     HideGroup,
+    /// Show the selected item told in plain words by its source, or its
+    /// page again.
+    Explain,
     /// Ask every source now instead of at the next poll.
     Refresh,
     /// Scroll the page beside the list toward its start, or back to its end.
@@ -38,6 +41,7 @@ impl App {
             Open => return self.inbox_open(),
             Pick(n) => return self.inbox_pick(n),
             Resolve => return self.inbox_resolve(),
+            Explain => return self.inbox_explain(),
             Seen => {
                 if self.inbox.hide_selected() {
                     let n = self.inbox.hidden.len();
@@ -91,6 +95,27 @@ impl App {
         vec![effect]
     }
 
+    fn inbox_explain(&mut self) -> Vec<Effect> {
+        let Some(picked) = self.inbox.selected() else {
+            return Vec::new();
+        };
+        if !picked.item.explainable {
+            self.set_status("its source can't explain this item".into());
+            return Vec::new();
+        }
+        let effect = Effect::InboxExplain {
+            source: picked.source.to_string(),
+            key: picked.item.key.clone(),
+        };
+        match self.inbox.toggle_explanation() {
+            true => {
+                self.set_status("explaining…".into());
+                vec![effect]
+            }
+            false => Vec::new(),
+        }
+    }
+
     fn inbox_resolve(&mut self) -> Vec<Effect> {
         let Some(picked) = self.inbox.selected() else {
             return Vec::new();
@@ -114,6 +139,7 @@ mod tests {
     use super::*;
     use crate::app::command::Command;
     use crate::app::test_support::{app_with, status};
+    use crate::app::Explanation;
     use crate::inbox::{Group, Item, Listing};
 
     fn inbox(app: &mut App, cmd: InboxCommand) -> Vec<Effect> {
@@ -207,6 +233,49 @@ mod tests {
                     target: "https://host/pr/1".into()
                 }]
             );
+        });
+    }
+
+    // `e` asks the source once; again it shows the item, and again the
+    // explanation it already has. A failed one is asked for anew.
+    #[test]
+    fn explain_toggles_and_asks_the_source_once() {
+        crate::test_util::with_temp_home(|| {
+            let (mut app, _rt) = app_with(vec![]);
+            let explainable = Item {
+                explainable: true,
+                ..question("t@1", 0)
+            };
+            with_items(&mut app, vec![explainable]);
+            let ask = vec![Effect::InboxExplain {
+                source: "bb".into(),
+                key: "t@1".into(),
+            }];
+            assert_eq!(inbox(&mut app, InboxCommand::Explain), ask);
+            assert_eq!(app.inbox.explanation("t@1"), Some(&Explanation::Asked));
+            app.inbox
+                .adopt_explanation("t@1".into(), Ok("It fixes a thing.".into()));
+            assert!(inbox(&mut app, InboxCommand::Explain).is_empty());
+            assert_eq!(app.inbox.explanation("t@1"), None);
+            assert!(inbox(&mut app, InboxCommand::Explain).is_empty());
+            assert_eq!(
+                app.inbox.explanation("t@1"),
+                Some(&Explanation::Said("It fixes a thing.".into()))
+            );
+            app.inbox
+                .adopt_explanation("t@1".into(), Err("bb: down".into()));
+            inbox(&mut app, InboxCommand::Explain);
+            assert_eq!(inbox(&mut app, InboxCommand::Explain), ask);
+        });
+    }
+
+    #[test]
+    fn an_item_its_source_cannot_explain_asks_nothing() {
+        crate::test_util::with_temp_home(|| {
+            let (mut app, _rt) = app_with(vec![]);
+            with_items(&mut app, vec![question("t@1", 0)]);
+            assert!(inbox(&mut app, InboxCommand::Explain).is_empty());
+            assert_eq!(status(&app), "its source can't explain this item");
         });
     }
 }

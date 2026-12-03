@@ -34,6 +34,9 @@ pub(crate) async fn apply_effect(
         Effect::InboxAct { source, key, act } => {
             crate::workers::spawn_inbox_act(scan_tx.clone(), source, key, act)
         }
+        Effect::InboxExplain { source, key } => {
+            crate::workers::spawn_inbox_explain(scan_tx.clone(), source, key)
+        }
         Effect::BuildSessionIndex => {
             let tx = scan_tx.clone();
             tokio::spawn(async move {

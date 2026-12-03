@@ -9,7 +9,7 @@
 //!
 //! - `thread`: an item's conversation, comment by comment
 
-use crate::app::{App, Picked, Row};
+use crate::app::{App, Explanation, Picked, Row};
 use crate::ui::common::Dot;
 use crate::ui::palette::{accent_fg, separator_fg, DIM_TEXT, LABEL_GRAY, MUTED_TEXT};
 use crate::ui::split::{keep_row_in_view, page_title, project_line, render_row, SidebarRow, Split};
@@ -193,6 +193,22 @@ fn group_line(group: &crate::inbox::Group, width: u16) -> Line<'static> {
     Line::from(spans)
 }
 
+/// An explanation as the page draws it: its Markdown, or why there is none
+/// yet.
+fn explanation_lines(explanation: &Explanation, width: usize) -> Vec<Line<'static>> {
+    let quiet = |text: String| {
+        vec![Line::from(Span::styled(
+            text,
+            Style::default().fg(MUTED_TEXT),
+        ))]
+    };
+    match explanation {
+        Explanation::Asked => quiet("explaining… this takes up to a minute".into()),
+        Explanation::Said(text) => crate::ui::markdown::render(text, width),
+        Explanation::Failed(e) => quiet(format!("no explanation: {e} · e twice asks again")),
+    }
+}
+
 /// The selected item: framed with its dot and who has the newest word, its
 /// place on the right; inside, its group and the group's note, what it
 /// offers, then its thread (see `thread`), shown from the end.
@@ -243,7 +259,12 @@ fn render_page(frame: &mut Frame, split: Split, app: &mut App) {
             Style::default().fg(MUTED_TEXT),
         )));
     }
-    if item.picks > 0 {
+    if app.inbox.explanation(&item.key).is_some() {
+        head.push(Line::from(Span::styled(
+            "in plain words · e shows the item again",
+            Style::default().fg(accent_fg()),
+        )));
+    } else if item.picks > 0 {
         head.push(Line::from(Span::styled(
             format!("1–{} picks an option", item.picks),
             Style::default().fg(accent_fg()),
@@ -265,10 +286,17 @@ fn render_page(frame: &mut Frame, split: Split, app: &mut App) {
         inner.width,
         inner.height - head_h,
     );
-    let lines = thread::lines(item, width, crate::persist::now_unix_secs());
+    let explanation = app.inbox.explanation(&item.key).cloned();
+    let lines = match &explanation {
+        Some(explanation) => explanation_lines(explanation, width),
+        None => thread::lines(item, width, crate::persist::now_unix_secs()),
+    };
     let room = body.height as usize;
     let most = lines.len().saturating_sub(room) as i32;
-    let opens_at = if thread { most } else { 0 };
+    let opens_at = match thread && explanation.is_none() {
+        true => most,
+        false => 0,
+    };
     let scroll = &mut app.inbox.page_scroll;
     let start = (opens_at - *scroll).clamp(0, most);
     *scroll = opens_at - start;

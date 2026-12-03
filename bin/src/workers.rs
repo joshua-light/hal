@@ -156,6 +156,20 @@ pub(crate) fn spawn_inbox_act(tx: mpsc::Sender<ScanMsg>, source: String, key: St
     });
 }
 
+/// Ask `key`'s source to explain it, and publish what it said.
+pub(crate) fn spawn_inbox_explain(tx: mpsc::Sender<ScanMsg>, source: String, key: String) {
+    let Some(source) = Source::all().into_iter().find(|s| s.name == source) else {
+        return;
+    };
+    tokio::spawn(async move {
+        let asked = key.clone();
+        let answer = tokio::task::spawn_blocking(move || source.explain(&asked))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+        let _ = publish(&tx, ScanMsg::InboxExplained { key, answer }).await;
+    });
+}
+
 /// The session grid's scanner, and the detail loader that reads from its
 /// latest scan.
 ///

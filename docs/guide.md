@@ -175,13 +175,16 @@ list` prints one JSON document:
                                              "agent": false, "text": "…",
                                              "at": 1796219557 } ],
                              "picks": 3, "resolvable": true,
+                             "explainable": true,
                              "done": false } ] } ] }
 ```
 
 A group may also name its `section`, as `{"name": "PRs", "icon": ""}`:
 the list draws each section as a heading, with its icon and a count, and an
 empty line before it; a group with an empty `title` puts its items straight
-under that heading.
+under that heading. A group may also name its `project`: inside a section,
+groups in a row with the same project share one `󰉋 project ───` heading, as
+sessions share their folder's, with an empty line between projects.
 
 Only `key` and `title` are required. hal draws each group as a heading over
 its items, and colours an item blue while it has `picks`, gray when it is
@@ -200,7 +203,12 @@ source lists them.
 A number key on an item with `picks` runs `<command> act <key> pick <n>`,
 and `d` on a `resolvable` item runs `<command> act <key> resolve`: the item
 is done, and the source closes it where it lives. The first line an act
-prints is the status line, and the source is asked again at once. Anything on stderr and a non-zero exit is an error: hal keeps the
+prints is the status line, and the source is asked again at once. `e` on an
+`explainable` item runs `<command> explain <key>` and shows the Markdown it
+prints in place of the item's page; `e` again shows the item. hal keeps the
+answer while the item is listed, so the source is asked once; a source that
+caches its answers (the Bitbucket one keys them by the PR's description)
+makes the next ask cheap too. Anything on stderr and a non-zero exit is an error: hal keeps the
 source's last listing and shows the error's last line under the list.
 
 ## Handing off to a fresh session

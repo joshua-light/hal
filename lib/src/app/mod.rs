@@ -57,7 +57,7 @@ pub use command::{
 };
 pub use dispatch::{DispatchAction, PendingDispatch};
 pub use harness_view::{Detail, HarnessView, Section};
-pub use inbox_view::{InboxView, Picked, Reading, Row};
+pub use inbox_view::{Explanation, InboxView, Picked, Reading, Row};
 pub use metrics_view::MetricsView;
 pub use picker_list::PickerRow;
 pub use places::GhCreateInput;

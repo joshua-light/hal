@@ -150,6 +150,7 @@ pub(super) static MAPS: Keymaps = Keymaps {
         bind!(I::Resolve, [ch('d')], "resolve"),
         bind!(I::Seen, [SPACE, DEL, BKSP, ch('x')], "space" => "seen"),
         bind!(I::HideGroup, [ch('X')], "hide PR"),
+        bind!(I::Explain, [ch('e')], "explain"),
         bind!(I::Refresh, [F5, ch('r')], "F5" => "refresh"),
         bind!(I::NavDown, [DOWN], "↑/↓" => "item"),
         bind!(I::NavUp, [UP], join),
