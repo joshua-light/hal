@@ -55,6 +55,10 @@ pub struct Group {
     /// The part of the list the group belongs to.
     #[serde(default)]
     pub section: Option<Section>,
+    /// The project the group sits in, inside its section: groups in a row
+    /// with the same project share one heading over them.
+    #[serde(default)]
+    pub project: Option<String>,
     #[serde(default)]
     pub url: Option<String>,
     /// A word about the group that is not an item: what someone else has

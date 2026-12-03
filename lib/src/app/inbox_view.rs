@@ -27,12 +27,13 @@ pub struct Reading {
 }
 
 /// One line of the list: a section's heading and the gap before it, a
-/// group's heading, or an item.
+/// project's heading, a group's heading, or an item.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Row<'a> {
     Gap,
     /// A section's heading, and how many items are on show in it.
     Section(&'a Section, usize),
+    Project(&'a str),
     Group(&'a Group),
     Item(Picked<'a>),
 }
@@ -93,8 +94,9 @@ impl InboxView {
     }
 
     /// The list as drawn: each section with something on show under its
-    /// heading, a gap before every one but the first; in it, each group
-    /// with something on show under its title, when it has one.
+    /// heading, a gap before every one but the first; in it, each project
+    /// under its name, and each group with something on show under its
+    /// title, when it has one.
     pub fn rows(&self) -> Vec<Row<'_>> {
         let items = self.items();
         let mut rows = Vec::new();
@@ -112,8 +114,14 @@ impl InboxView {
                     .count();
                 rows.push(Row::Section(entered, count));
             }
+            let moved = here != section;
             section = here;
             if !group.is_some_and(|g| std::ptr::eq(g, picked.group)) {
+                let project = picked.group.project.as_deref();
+                let before = group.and_then(|g| g.project.as_deref());
+                if let Some(name) = project.filter(|_| moved || project != before) {
+                    rows.push(Row::Project(name));
+                }
                 if !picked.group.title.is_empty() {
                     rows.push(Row::Group(picked.group));
                 }
@@ -244,6 +252,7 @@ mod tests {
             .map(|r| match r {
                 Row::Gap => String::new(),
                 Row::Section(s, n) => format!("## {} {n}", s.name),
+                Row::Project(name) => format!("+ {name}"),
                 Row::Group(g) => format!("# {}", g.title),
                 Row::Item(p) => p.item.key.clone(),
             })
@@ -275,6 +284,7 @@ mod tests {
             .map(|r| match r {
                 Row::Gap => String::new(),
                 Row::Section(s, n) => format!("## {} {n}", s.name),
+                Row::Project(name) => format!("+ {name}"),
                 Row::Group(g) => format!("# {}", g.title),
                 Row::Item(p) => p.item.key.clone(),
             })
@@ -287,6 +297,61 @@ mod tests {
                 "r2",
                 "",
                 "## Comments 2",
+                "# pr1",
+                "a",
+                "# pr2",
+                "b"
+            ]
+        );
+    }
+
+    // Groups in a row with the same project share one heading; a section
+    // starts its projects over.
+    #[test]
+    fn a_project_heads_its_groups_once() {
+        let mut view = InboxView::default();
+        let mut listing = listing(&[
+            ("", &["r1"]),
+            ("", &["r2"]),
+            ("pr1", &["a"]),
+            ("pr2", &["b"]),
+        ]);
+        let section = |name: &str| Section {
+            name: name.into(),
+            icon: None,
+        };
+        for (group, (s, project)) in listing.groups.iter_mut().zip([
+            ("PRs", "core"),
+            ("PRs", "web"),
+            ("Comments", "web"),
+            ("Comments", "web"),
+        ]) {
+            group.section = Some(section(s));
+            group.project = Some(project.into());
+        }
+        view.update("bb", Ok(listing), &["bb"]);
+        let rows: Vec<String> = view
+            .rows()
+            .iter()
+            .map(|r| match r {
+                Row::Gap => String::new(),
+                Row::Section(s, n) => format!("## {} {n}", s.name),
+                Row::Project(name) => format!("+ {name}"),
+                Row::Group(g) => format!("# {}", g.title),
+                Row::Item(p) => p.item.key.clone(),
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "## PRs 2",
+                "+ core",
+                "r1",
+                "+ web",
+                "r2",
+                "",
+                "## Comments 2",
+                "+ web",
                 "# pr1",
                 "a",
                 "# pr2",

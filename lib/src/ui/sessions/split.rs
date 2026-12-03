@@ -12,12 +12,12 @@ use super::{
     session_mark, CardMarks,
 };
 use crate::app::{App, Dock, View};
-use crate::models::{first_line_truncated, ProjectGroup, SessionInfo, SessionKind, SessionState};
+use crate::models::{ProjectGroup, SessionInfo, SessionKind, SessionState};
 use crate::ui::now_ms;
 use crate::ui::palette::{
-    handoff_row_bg, selected_handoff_row_bg, separator_fg, unfocused_handoff_row_bg, DIM_TEXT,
+    handoff_row_bg, selected_handoff_row_bg, unfocused_handoff_row_bg, DIM_TEXT,
 };
-use crate::ui::split::Split;
+use crate::ui::split::{project_line, Split};
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -119,7 +119,9 @@ fn render_sidebar(frame: &mut Frame, split: Split, app: &mut App) {
         let line = Rect::new(area.x, area.y + y as u16, area.width, 1);
         match row {
             Row::Hold => render_hold_header(frame, line, &app.sessions.groups),
-            Row::Project(group) => render_project_header(frame, line, group),
+            Row::Project(group) => {
+                frame.render_widget(Paragraph::new(project_line(&group.name, line.width)), line)
+            }
             Row::Session {
                 group,
                 index,
@@ -143,25 +145,6 @@ fn render_sidebar(frame: &mut Frame, split: Split, app: &mut App) {
     drop(rows);
     app.render.grid_scroll = scroll;
     app.render.split.rows = hits;
-}
-
-/// ` 󰉋 name ──────`: the project's name, then a rule to the edge that
-/// separates it from the project above.
-fn render_project_header(frame: &mut Frame, area: Rect, group: &ProjectGroup) {
-    let width = area.width as usize;
-    let name = first_line_truncated(&group.name, width.saturating_sub(6));
-    let title = format!(" 󰉋 {name} ");
-    let rule = "─".repeat(width.saturating_sub(title.chars().count()));
-    let line = Line::from(vec![
-        Span::styled(
-            title,
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(rule, Style::default().fg(separator_fg())),
-    ]);
-    frame.render_widget(Paragraph::new(line), area);
 }
 
 /// ` ● title…`: the state dot and the title. The cursor and the handoff

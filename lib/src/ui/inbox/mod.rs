@@ -12,7 +12,7 @@
 use crate::app::{App, Picked, Row};
 use crate::ui::common::Dot;
 use crate::ui::palette::{accent_fg, separator_fg, DIM_TEXT, LABEL_GRAY, MUTED_TEXT};
-use crate::ui::split::{keep_row_in_view, page_title, render_row, SidebarRow, Split};
+use crate::ui::split::{keep_row_in_view, page_title, project_line, render_row, SidebarRow, Split};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -114,6 +114,10 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
             Row::Gap => targets.push(None),
             Row::Section(section, count) => {
                 frame.render_widget(Paragraph::new(section_line(section, *count)), line);
+                targets.push(None);
+            }
+            Row::Project(name) => {
+                frame.render_widget(Paragraph::new(project_line(name, area.width)), line);
                 targets.push(None);
             }
             Row::Group(group) => {

@@ -140,6 +140,24 @@ pub(crate) fn render_row(frame: &mut Frame, area: Rect, row: SidebarRow, cursor:
     frame.render_widget(row, area);
 }
 
+/// ` 󰉋 name ──────`: a project's name, then a rule to the edge that
+/// separates it from the project above.
+pub(crate) fn project_line(name: &str, width: u16) -> Line<'static> {
+    let width = width as usize;
+    let name = crate::models::first_line_truncated(name, width.saturating_sub(6));
+    let title = format!(" 󰉋 {name} ");
+    let rule = "─".repeat(width.saturating_sub(title.chars().count()));
+    Line::from(vec![
+        Span::styled(
+            title,
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(rule, Style::default().fg(separator_fg())),
+    ])
+}
+
 /// Keep `selected` on screen in a one-row-per-item list `height` rows tall.
 pub(crate) fn keep_row_in_view(scroll: &mut u16, selected: usize, height: u16) {
     let selected = selected as u16;
