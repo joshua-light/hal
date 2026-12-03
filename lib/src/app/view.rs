@@ -66,6 +66,7 @@ pub enum Tab {
     Tasks,
     Sessions,
     Agents,
+    Inbox,
     Metrics,
 }
 
@@ -75,6 +76,7 @@ impl Tab {
             Tab::Tasks => "Tasks",
             Tab::Sessions => "Sessions",
             Tab::Agents => "Agents",
+            Tab::Inbox => "Inbox",
             Tab::Metrics => "Metrics",
         }
     }
@@ -86,12 +88,19 @@ impl Tab {
             Tab::Tasks => "󰢨",
             Tab::Sessions => "󰆍",
             Tab::Agents => "󱙺",
+            Tab::Inbox => "󰇮",
             Tab::Metrics => "󰄨",
         }
     }
 }
 
-pub const TABS: &[Tab] = &[Tab::Tasks, Tab::Sessions, Tab::Agents, Tab::Metrics];
+pub const TABS: &[Tab] = &[
+    Tab::Tasks,
+    Tab::Sessions,
+    Tab::Agents,
+    Tab::Inbox,
+    Tab::Metrics,
+];
 
 /// Tabs shown in the strip and reachable via ⇥, in [`TABS`] order.
 pub fn visible_tabs() -> Vec<Tab> {
@@ -101,6 +110,8 @@ pub fn visible_tabs() -> Vec<Tab> {
         // config hides it; `hal agent new` creates the dir.
         .filter(|t| match t {
             Tab::Agents => config::get().harness.show_tab && crate::harness::root_exists(),
+            // Inbox shows once `[inbox.sources]` names a source.
+            Tab::Inbox => !config::get().inbox.sources.is_empty(),
             _ => true,
         })
         .collect()

@@ -25,6 +25,13 @@ pub(crate) enum ScanMsg {
     },
     /// Fresh on-disk snapshot of every persistent agent (Agents tab).
     Harness(Vec<harness::AgentSnapshot>),
+    /// What an Inbox source answered (see [`hal_lib::inbox`]).
+    Inbox {
+        source: String,
+        answer: Result<hal_lib::inbox::Listing, String>,
+    },
+    /// A source's word on a pick: the status line, success or failure.
+    InboxPicked(Result<String, String>),
     /// A persistent agent finished a tick; carries its status-bar line.
     HarnessTick(harness::supervisor::TickReport),
     /// Result of a `send::send_prompt` run off the event-loop thread (see
@@ -87,6 +94,15 @@ pub(crate) fn apply_scan_msg(app: &mut App, msg: ScanMsg, titles: &Titles) -> bo
             app.set_status(status);
         }
         ScanMsg::Harness(agents) => app.update_harness(agents),
+        ScanMsg::Inbox { source, answer } => {
+            let configured = config::get().inbox.sources.keys();
+            let configured: Vec<&str> = configured.map(String::as_str).collect();
+            app.inbox.update(&source, answer, &configured);
+        }
+        ScanMsg::InboxPicked(said) => match said {
+            Ok(line) => app.set_status(line),
+            Err(e) => app.set_error(format!("pick failed: {e}")),
+        },
         ScanMsg::HarnessTick(report) => {
             if !report.ok {
                 app.set_status(report.status);

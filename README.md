@@ -28,6 +28,10 @@ function) to `hal-new` yourself: until you do, new sessions exit at once.
   link to a task, or continue on another account.
 - **Agents**: persistent agents that wake on events and run unattended. Shown
   once `~/.hal/agents/` exists.
+- **Inbox**: what waits on you elsewhere (review threads, questions an
+  agent asked you), read from sources you configure, grouped and one
+  key away: a number answers an item's numbered question, `o` opens it.
+  Shown once `[inbox.sources]` names a source.
 - **Metrics**: tokens, cost, interrupted tools and context growth across
   every transcript on disk.
 

@@ -14,7 +14,7 @@
 //! - `names`: what each action is called in `config.toml`.
 //! - `custom`: `[keymap]`, the user's keys laid over a scheme.
 
-use crate::app::{Command, GlobalCommand, HarnessCommand, TasksCommand};
+use crate::app::{Command, GlobalCommand, HarnessCommand, InboxCommand, TasksCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde::Deserialize;
 
@@ -552,6 +552,7 @@ pub struct Keymaps {
     pub task_info: Keymap<TaskInfoKey>,
     pub agents: Keymap<HarnessCommand>,
     pub agent_page: Keymap<HarnessCommand>,
+    pub inbox: Keymap<InboxCommand>,
     pub metrics: Keymap<MetricsKey>,
     pub settings: Keymap<SettingsKey>,
     pub popup: Keymap<ScrollKey>,
@@ -575,13 +576,14 @@ pub fn keys_for<A: Copy + PartialEq>(map: Keymap<A>, action: A) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) const PLACES: [&str; 19] = [
+pub(crate) const PLACES: [&str; 20] = [
     "global",
     "sessions",
     "board",
     "task_info",
     "agents",
     "agent_page",
+    "inbox",
     "metrics",
     "settings",
     "popup",
@@ -618,6 +620,7 @@ mod tests {
                 names_of(m.task_info),
                 names_of(m.agents),
                 names_of(m.agent_page),
+                names_of(m.inbox),
                 names_of(m.metrics),
                 names_of(m.settings),
                 names_of(m.popup),
@@ -743,6 +746,7 @@ mod tests {
                 ("sessions", with_global(keys_of(m.sessions))),
                 ("board", with_global(keys_of(m.board))),
                 ("agents", with_global(keys_of(m.agents))),
+                ("inbox", with_global(keys_of(m.inbox))),
                 ("metrics", with_global(keys_of(m.metrics))),
                 ("settings", keys_of(m.settings)),
                 ("task info", keys_of(m.task_info)),

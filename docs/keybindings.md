@@ -49,7 +49,7 @@ copy the line you want and edit it. `hal keys vim` shows the other scheme.
 | Place | Where its keys work |
 |---|---|
 | `global` | Every tab |
-| `sessions`, `board`, `agents`, `metrics` | The Sessions, Tasks, Agents and Metrics tabs |
+| `sessions`, `board`, `agents`, `inbox`, `metrics` | The Sessions, Tasks, Agents, Inbox and Metrics tabs |
 | `task_info`, `agent_page` | The task page's attachments; an agent's page |
 | `settings` | The settings window |
 | `popup`, `live_tail` | Session info; the transcript |
@@ -98,9 +98,10 @@ These work on every tab when no popup is open. `Ctrl+L` also works in popups.
 
 `Ctrl+Tab` needs a terminal that speaks the kitty keyboard protocol.
 
-Tabs run Tasks → Sessions → Agents → Metrics; hal opens on Sessions.
+Tabs run Tasks → Sessions → Agents → Inbox → Metrics; hal opens on Sessions.
 Agents shows once `~/.hal/agents/` exists, unless
-`[harness].show_tab = false`.
+`[harness].show_tab = false`. Inbox shows once `[inbox.sources]` names a
+source.
 
 ## Tasks
 
@@ -184,6 +185,17 @@ On the page:
 | `Ctrl+N` / `Ins` | `n` | As on the list |
 | `R` | | Reset the agent's runs, spend and history (the workdir stays) |
 | `Esc` / `F1` / `q` | | Back to the list |
+
+## Inbox
+
+| IDE | Vim | Action |
+|---|---|---|
+| `↑` `↓` | `j` `k` / `↓` `↑` | Select an item |
+| `1`–`9` | | Pick that option of the item's numbered question |
+| `Enter` / `o` | `o` / `Enter` | Open the item where it lives |
+| `Del` / `Bksp` / `x` | `x` / `Del` | Hide the item until it moves on |
+| `F5` / `r` | `r` | Ask every source now |
+| `PgUp` / `PgDn` | | Scroll the page back from its newest word, and forward |
 
 ## Metrics
 

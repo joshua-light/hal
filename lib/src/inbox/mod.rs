@@ -1,0 +1,120 @@
+//! The Inbox: what waits on you, read from the sources you configure.
+//!
+//! A source is a command under `[inbox.sources]`. hal knows nothing of what
+//! it reads (a code host, a tracker); it runs `<command> list` and reads one
+//! JSON document from its stdout:
+//!
+//! ```json
+//! { "groups": [ { "title": "repo#12 Fix the thing", "url": "https://…",
+//!                 "note": "2 with the fixer",
+//!                 "items": [ { "key": "…", "kind": "question",
+//!                              "title": "Should this be 3.0.0?",
+//!                              "where": "waitTasks.js:69", "who": "Claude",
+//!                              "url": "https://…", "body": "Markdown",
+//!                              "picks": 3 } ] } ] }
+//! ```
+//!
+//! Only `key` and `title` are required. An item's key names its current
+//! state, not just the thing: when the thing moves on (a new comment), the
+//! source gives it a new key, so an item you hid comes back. An item with
+//! `picks` offers numbered options, and a number key runs
+//! `<command> act <key> pick <n>`, whose first line of stdout is the status.
+
+mod hidden;
+mod source;
+
+pub use hidden::Hidden;
+pub use source::Source;
+
+use serde::Deserialize;
+
+/// What one source says waits on you.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Listing {
+    #[serde(default)]
+    pub groups: Vec<Group>,
+}
+
+/// Items that belong together: one pull request's threads.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Group {
+    pub title: String,
+    #[serde(default)]
+    pub url: Option<String>,
+    /// A word about the group that is not an item: what someone else has
+    /// in hand.
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub items: Vec<Item>,
+}
+
+/// One thing that waits on you.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Item {
+    pub key: String,
+    pub title: String,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default, rename = "where")]
+    pub place: Option<String>,
+    #[serde(default)]
+    pub who: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub body: String,
+    /// How many numbered options the item offers; 0 for none.
+    #[serde(default)]
+    pub picks: u8,
+}
+
+impl Item {
+    /// Whether `n` is one of the item's options.
+    pub fn offers(&self, n: u8) -> bool {
+        (1..=self.picks.min(9)).contains(&n)
+    }
+}
+
+impl Listing {
+    pub fn parse(json: &str) -> Result<Listing, String> {
+        serde_json::from_str(json).map_err(|e| format!("not an Inbox listing: {e}"))
+    }
+
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        self.groups.iter().flat_map(|g| g.items.iter())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_listing_needs_only_keys_and_titles() {
+        let listing =
+            Listing::parse(r#"{"groups":[{"title":"g","items":[{"key":"k","title":"t"}]}]}"#)
+                .unwrap();
+        let item = listing.items().next().unwrap();
+        assert_eq!(
+            (item.key.as_str(), item.picks, item.place.as_deref()),
+            ("k", 0, None)
+        );
+    }
+
+    #[test]
+    fn where_names_the_place() {
+        let listing = Listing::parse(
+            r#"{"groups":[{"title":"g","items":[{"key":"k","title":"t","where":"a.rs:3","picks":3}]}]}"#,
+        )
+        .unwrap();
+        let item = listing.items().next().unwrap();
+        assert_eq!(item.place.as_deref(), Some("a.rs:3"));
+        assert!(item.offers(3) && !item.offers(4) && !item.offers(0));
+    }
+
+    #[test]
+    fn anything_else_is_an_error_not_an_empty_inbox() {
+        assert!(Listing::parse("Traceback (most recent call last)").is_err());
+    }
+}

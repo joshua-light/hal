@@ -6,7 +6,7 @@
 //! event. In the task editor, popup or page, a click puts the text cursor
 //! where it lands.
 
-use super::{App, Command, Effect, GlobalCommand, HarnessCommand};
+use super::{App, Command, Effect, GlobalCommand, HarnessCommand, InboxCommand};
 use super::{SessionsCommand, SessionsLayout, Tab, TasksCommand, View};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
@@ -34,7 +34,7 @@ impl App {
     fn split_on_screen(&self) -> bool {
         match self.current_tab {
             Tab::Sessions => self.sessions.layout == SessionsLayout::Split,
-            Tab::Agents => true,
+            Tab::Agents | Tab::Inbox => true,
             Tab::Tasks | Tab::Metrics => false,
         }
     }
@@ -145,6 +145,7 @@ impl App {
     /// the page under the pointer scrolls.
     fn wheel_command(&self, up: bool, on_page: bool) -> Option<Command> {
         use HarnessCommand as H;
+        use InboxCommand as I;
         use SessionsCommand as S;
         use TasksCommand as T;
         Some(match (self.current_tab, &self.view, on_page) {
@@ -156,6 +157,8 @@ impl App {
             (Tab::Agents, View::Grid | View::AgentDetail, true) => {
                 Command::Harness(either(up, H::DetailUp, H::DetailDown))
             }
+            (Tab::Inbox, View::Grid, false) => Command::Inbox(either(up, I::NavUp, I::NavDown)),
+            (Tab::Inbox, View::Grid, true) => Command::Inbox(either(up, I::PageUp, I::PageDown)),
             _ => return None,
         })
     }
@@ -207,7 +210,7 @@ impl App {
                 }
                 session.is_some()
             }
-            Tab::Agents | Tab::Metrics => false,
+            Tab::Agents | Tab::Inbox | Tab::Metrics => false,
         }
     }
 
@@ -230,6 +233,11 @@ impl App {
                 }
                 self.execute(Command::Harness(HarnessCommand::CloseDetail));
             }
+            Tab::Inbox => {
+                if let Some((_, index)) = item {
+                    self.inbox.select(index);
+                }
+            }
             Tab::Tasks | Tab::Metrics => {}
         }
     }
@@ -241,7 +249,7 @@ impl App {
                 self.execute(Command::Harness(HarnessCommand::OpenDetail));
                 true
             }
-            Tab::Tasks | Tab::Metrics => false,
+            Tab::Inbox | Tab::Tasks | Tab::Metrics => false,
         }
     }
 }

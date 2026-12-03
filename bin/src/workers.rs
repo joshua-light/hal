@@ -2,6 +2,7 @@
 //! on the tokio blocking pool and reports back as a [`ScanMsg`].
 
 use crate::scan_msg::ScanMsg;
+use hal_lib::inbox::Source;
 use hal_lib::sessions::{count, scanner, watcher};
 use hal_lib::{config, harness, metrics, models, send, spend, usage};
 use std::io;
@@ -97,6 +98,62 @@ pub(crate) fn spawn_harness(harness_tx: mpsc::Sender<ScanMsg>) -> bool {
         }
     });
     supervisor_on
+}
+
+/// The Inbox: ask every source on `[inbox].poll_secs`, the first time at
+/// once. Sources answer in parallel, each as soon as it has.
+pub(crate) fn spawn_inbox(tx: mpsc::Sender<ScanMsg>) {
+    let sources = Source::all();
+    if sources.is_empty() {
+        return;
+    }
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(config::get().inbox.poll());
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            if tx.is_closed() {
+                break;
+            }
+            for source in &sources {
+                tokio::spawn(ask_inbox_source(tx.clone(), source.clone()));
+            }
+        }
+    });
+}
+
+/// Ask one source for its listing and publish the answer.
+pub(crate) async fn ask_inbox_source(tx: mpsc::Sender<ScanMsg>, source: Source) {
+    let name = source.name.clone();
+    let answer = tokio::task::spawn_blocking(move || source.list())
+        .await
+        .unwrap_or_else(|e| Err(format!("{name}: {e}")));
+    let _ = publish(
+        &tx,
+        ScanMsg::Inbox {
+            source: name,
+            answer,
+        },
+    )
+    .await;
+}
+
+/// Pick option `n` of `key` through its source, then ask the source again:
+/// the item it picked moves on.
+pub(crate) fn spawn_inbox_pick(tx: mpsc::Sender<ScanMsg>, source: String, key: String, n: u8) {
+    let Some(source) = Source::all().into_iter().find(|s| s.name == source) else {
+        return;
+    };
+    tokio::spawn(async move {
+        let picker = source.clone();
+        let said = tokio::task::spawn_blocking(move || picker.pick(&key, n))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+        if !publish(&tx, ScanMsg::InboxPicked(said)).await {
+            return;
+        }
+        ask_inbox_source(tx, source).await;
+    });
 }
 
 /// The session grid's scanner, and the detail loader that reads from its

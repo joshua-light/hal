@@ -32,6 +32,7 @@ impl Action for Command {
         match self {
             Command::Global(cmd) => cmd.name(),
             Command::Harness(cmd) => cmd.name(),
+            Command::Inbox(cmd) => cmd.name(),
             Command::Tasks(cmd) => BoardKey::Do(cmd).name(),
             Command::Sessions(cmd) => match cmd {
                 S::FocusSelected => "focus",
@@ -122,6 +123,31 @@ impl Action for HarnessCommand {
             H::Reset => "reset",
             H::CloseDetail => "close",
             _ => "",
+        }
+    }
+}
+
+impl Action for InboxCommand {
+    fn name(self) -> &'static str {
+        use InboxCommand as I;
+        match self {
+            I::NavDown => "down",
+            I::NavUp => "up",
+            I::Open => "open",
+            I::Hide => "hide",
+            I::Refresh => "refresh",
+            I::PageUp => "page_up",
+            I::PageDown => "page_down",
+            I::Pick(1) => "pick_1",
+            I::Pick(2) => "pick_2",
+            I::Pick(3) => "pick_3",
+            I::Pick(4) => "pick_4",
+            I::Pick(5) => "pick_5",
+            I::Pick(6) => "pick_6",
+            I::Pick(7) => "pick_7",
+            I::Pick(8) => "pick_8",
+            I::Pick(9) => "pick_9",
+            I::Pick(_) => "",
         }
     }
 }

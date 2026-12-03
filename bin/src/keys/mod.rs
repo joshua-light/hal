@@ -10,7 +10,7 @@
 //!
 //! - `sessions`: Sessions-tab commands, close confirmation, session finder,
 //!   rename.
-//! - `tasks`, `harness`: the Tasks and Agents tabs.
+//! - `tasks`, `harness`, `inbox`: the Tasks, Agents and Inbox tabs.
 //! - `folder_picker`: the folder picker and its `gh repo create` input.
 //! - `pickers`: model, agent, respawn, task-kind and task-link pickers.
 //! - `metrics`: the Metrics tab.
@@ -26,6 +26,7 @@ use tokio::sync::mpsc;
 
 mod folder_picker;
 mod harness;
+mod inbox;
 mod metrics;
 mod pane;
 mod pickers;
@@ -65,6 +66,7 @@ pub(super) fn map_command(app: &App, key: &KeyEvent) -> Option<Command> {
     let on_grid = app.view == View::Grid;
     tasks::map_tasks_command(app, key)
         .or_else(|| harness::map_harness_command(app, key))
+        .or_else(|| inbox::map_inbox_command(app, key))
         .or_else(|| sessions::map_sessions_command(app, key))
         .or_else(|| {
             on_grid
@@ -170,6 +172,7 @@ mod tests {
             ("keys/mod.rs", include_str!("mod.rs")),
             ("keys/folder_picker.rs", include_str!("folder_picker.rs")),
             ("keys/harness.rs", include_str!("harness.rs")),
+            ("keys/inbox.rs", include_str!("inbox.rs")),
             ("keys/metrics.rs", include_str!("metrics.rs")),
             ("keys/pane.rs", include_str!("pane.rs")),
             ("keys/pickers.rs", include_str!("pickers.rs")),
@@ -208,6 +211,6 @@ mod tests {
     fn the_check_covers_every_handler_file() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/keys");
         let count = std::fs::read_dir(dir).unwrap().count();
-        assert_eq!(count, 9, "add the new file to no_handler_names_a_key");
+        assert_eq!(count, 10, "add the new file to no_handler_names_a_key");
     }
 }

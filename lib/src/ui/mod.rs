@@ -7,7 +7,7 @@
 //! - `hints`: state-dependent hint lines the bar and the popups share
 //! - `popups`: overlays drawn over the body
 //! - `common`, `palette`: helpers and colours shared across the UI
-//! - `tasks`, `sessions`, `agents`, `metrics`: one module per tab
+//! - `tasks`, `sessions`, `agents`, `inbox`, `metrics`: one module per tab
 //!   body
 //! - `artifacts`: task attachment labels for the task page
 //! - `markdown`: task descriptions rendered for the terminal
@@ -17,6 +17,7 @@ pub mod artifacts;
 mod chrome;
 pub mod common;
 mod hints;
+mod inbox;
 mod markdown;
 pub mod metrics;
 pub mod palette;
@@ -71,6 +72,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         Tab::Tasks => tasks::render_tasks_body(frame, chunks[2], app),
         Tab::Sessions => sessions::render_sessions_body(frame, chunks[2], app),
         Tab::Agents => agents::render_agents_body(frame, chunks[2], app),
+        Tab::Inbox => inbox::render_inbox_body(frame, chunks[2], app),
         Tab::Metrics => metrics::render_metrics_body(frame, chunks[2], app),
     }
     render_status_bar(frame, chunks[3], app);

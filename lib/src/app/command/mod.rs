@@ -13,6 +13,7 @@
 //!
 //! Each tab file holds its command enum and executor:
 //! - `harness`: [`HarnessCommand`], the Agents tab and its detail view.
+//! - `inbox`: [`InboxCommand`], the Inbox tab.
 //! - `harness_settings`: setting edits and on/off writes to an agent's
 //!   `agent.toml` and state.
 //! - `sessions`: [`SessionsCommand`], the Sessions tab.
@@ -20,10 +21,12 @@
 
 mod harness;
 mod harness_settings;
+mod inbox;
 mod sessions;
 mod tasks;
 
 pub use harness::HarnessCommand;
+pub use inbox::InboxCommand;
 pub use sessions::SessionsCommand;
 pub use tasks::TasksCommand;
 
@@ -35,6 +38,7 @@ pub enum Command {
     Sessions(SessionsCommand),
     Tasks(TasksCommand),
     Harness(HarnessCommand),
+    Inbox(InboxCommand),
 }
 
 /// Commands available on any tab.
@@ -70,6 +74,11 @@ pub enum Effect {
     FocusWindow { pid: u32, cwd: String },
     /// Open a URL or path with the OS opener.
     OpenExternal { target: String },
+    /// Ask every Inbox source now ([`crate::inbox::Source::list`]).
+    RefreshInbox,
+    /// Pick option `n` of an Inbox item through its source, then ask that
+    /// source again.
+    InboxPick { source: String, key: String, n: u8 },
 }
 
 impl App {
@@ -82,6 +91,7 @@ impl App {
             Command::Sessions(c) => self.execute_sessions(c),
             Command::Tasks(c) => self.execute_tasks(c),
             Command::Harness(c) => self.execute_harness(c),
+            Command::Inbox(c) => self.execute_inbox(c),
         }
     }
 

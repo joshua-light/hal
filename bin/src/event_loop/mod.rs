@@ -57,6 +57,7 @@ pub(crate) async fn run(terminal: &mut Term, frame_bytes: Arc<AtomicU64>) -> io:
     app.harness.supervisor_on = workers::spawn_harness(scan_tx.clone());
     workers::spawn_session_scanner(scan_tx.clone(), detail_rx);
     workers::spawn_task_stats(scan_tx.clone());
+    workers::spawn_inbox(scan_tx.clone());
 
     // Capture only while the keyboard is in an embedded tmux pane so the
     // host terminal's native wheel scroll keeps working elsewhere.

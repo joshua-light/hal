@@ -33,7 +33,13 @@ pub(super) fn render_tab_strip(frame: &mut Frame, area: Rect, app: &mut App) {
     let mut x = area.x + 2;
     for tab in visible_tabs() {
         let active = tab == app.current_tab;
-        let name = format!(" {} {} ", tab.icon(), tab.label());
+        let name = match (tab, app.inbox.items().len()) {
+            // What waits on you is worth seeing from any tab.
+            (crate::app::Tab::Inbox, n) if n > 0 => {
+                format!(" {} {} {} ", tab.icon(), tab.label(), n)
+            }
+            _ => format!(" {} {} ", tab.icon(), tab.label()),
+        };
         let width = name.chars().count();
         app.render
             .tabs

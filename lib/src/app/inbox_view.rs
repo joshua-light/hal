@@ -1,0 +1,260 @@
+//! Inbox-tab state: what each source said last, the items you hid, and the
+//! cursor, which follows its item by key across polls.
+
+use crate::inbox::{Group, Hidden, Item, Listing};
+use std::collections::BTreeMap;
+
+#[derive(Default)]
+pub struct InboxView {
+    /// What each source said last, by source name.
+    pub sources: BTreeMap<String, Reading>,
+    pub hidden: Hidden,
+    /// The selected item's key, and where it stood: when its item leaves,
+    /// the cursor stays at that place.
+    selected: Option<(String, usize)>,
+    /// Lines the page is scrolled up from its end, where the newest word is.
+    pub page_scroll: u16,
+}
+
+/// A source's last answer. A failed poll keeps the listing before it, so a
+/// network blip does not empty the tab.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reading {
+    pub listing: Option<Listing>,
+    pub error: Option<String>,
+}
+
+/// One line of the list: a group's heading, or an item under it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Row<'a> {
+    Group(&'a Group),
+    Item(Picked<'a>),
+}
+
+/// An item, with the source and the group it came from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Picked<'a> {
+    pub source: &'a str,
+    pub group: &'a Group,
+    pub item: &'a Item,
+}
+
+impl InboxView {
+    /// Adopt a source's answer. Hidden keys are pruned only when every
+    /// configured source has answered cleanly: a source that failed lists
+    /// nothing, and would unhide all of its items.
+    pub fn update(&mut self, source: &str, answer: Result<Listing, String>, configured: &[&str]) {
+        let reading = self.sources.entry(source.to_string()).or_default();
+        match answer {
+            Ok(listing) => {
+                reading.listing = Some(listing);
+                reading.error = None;
+            }
+            Err(e) => reading.error = Some(e),
+        }
+        let clean = configured.iter().all(|name| {
+            self.sources
+                .get(*name)
+                .is_some_and(|r| r.listing.is_some() && r.error.is_none())
+        });
+        if clean {
+            let listed: Vec<String> = self.listed().map(|p| p.item.key.clone()).collect();
+            self.hidden.keep_only(listed.iter().map(String::as_str));
+        }
+        self.settle();
+    }
+
+    /// Every item every source lists, hidden or not, in source order.
+    fn listed(&self) -> impl Iterator<Item = Picked<'_>> {
+        self.sources.iter().flat_map(|(source, reading)| {
+            reading.listing.iter().flat_map(move |listing| {
+                listing.groups.iter().flat_map(move |group| {
+                    group.items.iter().map(move |item| Picked {
+                        source,
+                        group,
+                        item,
+                    })
+                })
+            })
+        })
+    }
+
+    /// The items on show: every listed one you did not hide.
+    pub fn items(&self) -> Vec<Picked<'_>> {
+        self.listed()
+            .filter(|p| !self.hidden.contains(&p.item.key))
+            .collect()
+    }
+
+    /// The list as drawn: each group that has something to say, its items
+    /// under it.
+    pub fn rows(&self) -> Vec<Row<'_>> {
+        let mut rows = Vec::new();
+        let mut last: Option<&Group> = None;
+        for picked in self.items() {
+            if !last.is_some_and(|g| std::ptr::eq(g, picked.group)) {
+                rows.push(Row::Group(picked.group));
+                last = Some(picked.group);
+            }
+            rows.push(Row::Item(picked));
+        }
+        rows
+    }
+
+    pub fn selected(&self) -> Option<Picked<'_>> {
+        let items = self.items();
+        let i = self.selected_index(&items)?;
+        items.get(i).copied()
+    }
+
+    fn selected_index(&self, items: &[Picked<'_>]) -> Option<usize> {
+        let (key, at) = self.selected.as_ref()?;
+        items
+            .iter()
+            .position(|p| &p.item.key == key)
+            .or_else(|| (!items.is_empty()).then(|| (*at).min(items.len() - 1)))
+    }
+
+    /// Put the cursor back on a real item after the list changed.
+    fn settle(&mut self) {
+        let items = self.items();
+        let i = self.selected_index(&items).unwrap_or(0);
+        let next = items.get(i).map(|p| (p.item.key.clone(), i));
+        if next.as_ref().map(|n| &n.0) != self.selected.as_ref().map(|s| &s.0) {
+            self.page_scroll = 0;
+        }
+        self.selected = next;
+    }
+
+    pub fn nav(&mut self, delta: isize) {
+        let items = self.items();
+        let Some(i) = self.selected_index(&items) else {
+            return;
+        };
+        let max = items.len() as isize - 1;
+        self.select((i as isize + delta).clamp(0, max) as usize);
+    }
+
+    /// Put the cursor on item `i` of [`Self::items`].
+    pub fn select(&mut self, i: usize) {
+        let key = self.items().get(i).map(|p| p.item.key.clone());
+        if let Some(key) = key {
+            if self.selected.as_ref().map(|s| &s.0) != Some(&key) {
+                self.page_scroll = 0;
+            }
+            self.selected = Some((key, i));
+        }
+    }
+
+    /// Hide the selected item until it moves on; the cursor stays put.
+    pub fn hide_selected(&mut self) -> bool {
+        let Some(key) = self.selected().map(|p| p.item.key.clone()) else {
+            return false;
+        };
+        self.hidden.hide(&key);
+        self.settle();
+        true
+    }
+
+    /// Whether some source has answered, so an empty list means nothing waits.
+    pub fn loaded(&self) -> bool {
+        self.sources.values().any(|r| r.listing.is_some())
+    }
+
+    /// Why sources failed, one line each.
+    pub fn errors(&self) -> impl Iterator<Item = &str> {
+        self.sources.values().filter_map(|r| r.error.as_deref())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn listing(groups: &[(&str, &[&str])]) -> Listing {
+        Listing {
+            groups: groups
+                .iter()
+                .map(|(title, keys)| Group {
+                    title: title.to_string(),
+                    items: keys
+                        .iter()
+                        .map(|k| Item {
+                            key: k.to_string(),
+                            title: k.to_string(),
+                            ..Default::default()
+                        })
+                        .collect(),
+                    ..Default::default()
+                })
+                .collect(),
+        }
+    }
+
+    fn keys(view: &InboxView) -> Vec<String> {
+        view.items().iter().map(|p| p.item.key.clone()).collect()
+    }
+
+    #[test]
+    fn rows_put_each_group_over_its_items() {
+        let mut view = InboxView::default();
+        view.update(
+            "bb",
+            Ok(listing(&[("pr1", &["a", "b"]), ("pr2", &["c"])])),
+            &["bb"],
+        );
+        let rows: Vec<String> = view
+            .rows()
+            .iter()
+            .map(|r| match r {
+                Row::Group(g) => format!("# {}", g.title),
+                Row::Item(p) => p.item.key.clone(),
+            })
+            .collect();
+        assert_eq!(rows, ["# pr1", "a", "b", "# pr2", "c"]);
+    }
+
+    // The cursor follows its item when items above it leave, and stays at
+    // its place when its own item leaves.
+    #[test]
+    fn the_cursor_follows_its_item_across_polls() {
+        let mut view = InboxView::default();
+        view.update("bb", Ok(listing(&[("pr", &["a", "b", "c"])])), &["bb"]);
+        view.nav(1);
+        view.update("bb", Ok(listing(&[("pr", &["b", "c"])])), &["bb"]);
+        assert_eq!(view.selected().unwrap().item.key, "b");
+        view.update("bb", Ok(listing(&[("pr", &["c", "d"])])), &["bb"]);
+        assert_eq!(view.selected().unwrap().item.key, "c");
+    }
+
+    #[test]
+    fn a_hidden_item_leaves_the_list_until_its_key_changes() {
+        crate::test_util::with_temp_home(|| {
+            let mut view = InboxView::default();
+            view.update("bb", Ok(listing(&[("pr", &["t@1", "u@1"])])), &["bb"]);
+            assert!(view.hide_selected());
+            assert_eq!(keys(&view), ["u@1"]);
+            assert_eq!(view.selected().unwrap().item.key, "u@1");
+            view.update("bb", Ok(listing(&[("pr", &["t@2", "u@1"])])), &["bb"]);
+            assert_eq!(keys(&view), ["t@2", "u@1"]);
+        });
+    }
+
+    // A failed poll keeps what the source said before, and keeps the keys
+    // it hid: with nothing listed, pruning would unhide them all.
+    #[test]
+    fn a_failed_poll_keeps_the_listing_and_the_hidden_keys() {
+        crate::test_util::with_temp_home(|| {
+            let mut view = InboxView::default();
+            let both = ["bb", "gh"];
+            view.update("bb", Ok(listing(&[("pr", &["a", "b"])])), &both);
+            view.update("gh", Ok(listing(&[("pr", &["g"])])), &both);
+            view.hide_selected();
+            view.update("bb", Err("bb: offline".into()), &both);
+            view.update("gh", Ok(listing(&[("pr", &["g"])])), &both);
+            assert_eq!(keys(&view), ["b", "g"]);
+            assert!(view.hidden.contains("a"));
+            assert_eq!(view.errors().collect::<Vec<_>>(), ["bb: offline"]);
+        });
+    }
+}

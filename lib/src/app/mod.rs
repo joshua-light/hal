@@ -11,7 +11,8 @@
 //!   agent assignment).
 //! - `places`: the folder / places / bookmarks picker.
 //! - `dispatch`: prompts queued for sessions that are still booting.
-//! - `harness_view`, `metrics_view`: the Agents and Metrics tabs.
+//! - `harness_view`, `inbox_view`, `metrics_view`: the Agents, Inbox and
+//!   Metrics tabs.
 //! - `settings`: the settings window (`,`), `[ui]` and `[theme]`.
 //! - `render_state`: layout state the renderer writes back.
 
@@ -35,6 +36,7 @@ mod board;
 mod command;
 mod dispatch;
 mod harness_view;
+mod inbox_view;
 mod metrics_view;
 mod mouse;
 mod picker_list;
@@ -50,9 +52,12 @@ pub use board::{
     column_statuses, visible_task_columns, EditorField, TaskEditor, TaskKindPickerState,
     TasksLayout, TasksView, TextBuffer, PROCEED_PROMPT, TASK_COLUMNS,
 };
-pub use command::{Command, Effect, GlobalCommand, HarnessCommand, SessionsCommand, TasksCommand};
+pub use command::{
+    Command, Effect, GlobalCommand, HarnessCommand, InboxCommand, SessionsCommand, TasksCommand,
+};
 pub use dispatch::{DispatchAction, PendingDispatch};
 pub use harness_view::{Detail, HarnessView, Section};
+pub use inbox_view::{InboxView, Picked, Reading, Row};
 pub use metrics_view::MetricsView;
 pub use picker_list::PickerRow;
 pub use places::GhCreateInput;
@@ -70,6 +75,7 @@ pub struct App {
     pub sessions: SessionsView,
     pub metrics: MetricsView,
     pub harness: HarnessView,
+    pub inbox: InboxView,
     pub tasks: TasksView,
     /// The key scheme in force: `[ui].keys`, which the settings window
     /// changes.
@@ -176,11 +182,12 @@ impl App {
     }
 
     /// Read what earlier runs left on disk: the task board, the bookmarks
-    /// and the session→card links.
+    /// the session→card links and the Inbox items you hid.
     pub fn load_persisted(&mut self) {
         self.tasks.load();
         self.bookmarks = Bookmarks::load();
         self.session_task_links = crate::tasks::session_links::load();
+        self.inbox.hidden = crate::inbox::Hidden::load();
     }
 
     pub fn new_with_runtime(runtime: Arc<dyn AgentRuntime>) -> Self {
@@ -189,6 +196,7 @@ impl App {
             sessions: SessionsView::new(),
             metrics: MetricsView::new(),
             harness: HarnessView::default(),
+            inbox: InboxView::default(),
             tasks: TasksView::new(),
             keys: config::get().ui.keys,
             view: View::Grid,

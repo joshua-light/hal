@@ -42,6 +42,7 @@ pub struct Config {
     pub ui: UiConfig,
     pub metrics: MetricsConfig,
     pub harness: HarnessConfig,
+    pub inbox: InboxConfig,
     pub theme: ThemeConfig,
     /// The user's own keys, laid over the scheme `[ui].keys` picks.
     pub keymap: crate::keymap::Overrides,

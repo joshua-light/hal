@@ -67,6 +67,8 @@ the TUI see each other's changes.
 - `harness/`: persistent agents: spec, triggers, supervisor, one tick,
   state and notes.
 - `metrics/`: cost and token analysis over every transcript.
+- `inbox/`: the Inbox's sources: the listing they print, the command that
+  runs them, and the keys you hid.
 - `spawn/`: builds an agent's command line and starts it in a detached
   multiplexer session.
 - `platform/`: OS shims: `mux` (tmux or psmux), `process`, `window`,
@@ -105,6 +107,7 @@ cover the runtime.
 | This week's spend | `~/.hal/spend.json` | `spend` |
 | Persistent agents | `~/.hal/agents/<name>/` | `harness` |
 | Wakes | `~/.hal/wake/<name>` | `wake` |
+| Hidden Inbox items | `~/.hal/inbox.json` | `inbox` |
 | Accounts, resources | `~/.hal/resources.toml`; broker state in `~/.hal/resources/` | broker, `resources` |
 | Pi heartbeats | `~/.hal/pi-heartbeats/<tmux>.json` | `sessions::pi_bridge` |
 | Titles, logs | the cache dir: `session-titles.json`, `hal_*.log` | `title`, `logging` |

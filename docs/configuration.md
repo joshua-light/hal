@@ -181,6 +181,24 @@ Persistent agents (the Agents tab).
 | `show_tab` | `true` | Show the Agents tab. It also stays hidden until `~/.hal/agents/` exists. |
 | `refresh_secs` | `3` | How often the TUI rereads agent state (minimum 1). |
 
+## `[inbox]`
+
+The Inbox tab. Each source is a command; the tab shows once there is one.
+How a source answers is in the [guide](guide.md#inbox-sources).
+
+```toml
+[inbox]
+poll_secs = 60
+
+[inbox.sources]
+reviews = "python3 ~/.hal/inbox/reviews/inbox.py"
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `sources` | none | Source name to shell command. |
+| `poll_secs` | `60` | How often every source is asked again (minimum 10). `r` asks at once. |
+
 ## `[keymap.<place>]`
 
 Your own keys, laid over the scheme `[ui].keys` picks. Each key of the table

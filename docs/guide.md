@@ -158,6 +158,37 @@ interactive session in the agent's folder, primed with why it last failed.
 Commands and the folder layout: `hal help agent` and
 [cli-reference.md](cli-reference.md).
 
+## Inbox sources
+
+The Inbox lists what waits on you in other tools, without hal knowing those
+tools: each source in `[inbox.sources]` is a command hal runs. `<command>
+list` prints one JSON document:
+
+```json
+{ "groups": [ { "title": "repo#12 Fix the thing", "url": "https://…",
+                "note": "2 with the fixer",
+                "items": [ { "key": "repo/12/301@305", "kind": "question",
+                             "title": "Should this be 3.0.0?",
+                             "where": "server.js:69", "who": "Claude",
+                             "url": "https://…", "body": "Markdown",
+                             "picks": 3 } ] } ] }
+```
+
+Only `key` and `title` are required. hal draws each group as a heading over
+its items, colours an item blue while it has `picks` and green otherwise,
+and shows the selected item's `body` beside the list, scrolled to its end.
+A group's `note` is for what is not an item: work someone else has in hand.
+
+The key names an item's state, not only the thing: when a thread gets a
+new comment, its source gives it a new key. So `x` hides an item until it
+moves on, and the hidden keys (`~/.hal/inbox.json`) are dropped once no
+source lists them.
+
+A number key on an item with `picks` runs `<command> act <key> pick <n>`;
+the first line it prints is the status line, and the source is asked again
+at once. Anything on stderr and a non-zero exit is an error: hal keeps the
+source's last listing and shows the error's last line under the list.
+
 ## Handing off to a fresh session
 
 `h` on the Sessions tab marks a session (light-blue border or gutter) and

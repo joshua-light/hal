@@ -3,6 +3,7 @@
 use crate::keymap::Scheme;
 use serde::de::IgnoredAny;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -304,6 +305,38 @@ impl Default for HarnessConfig {
             enabled: true,
             show_tab: true,
             refresh_secs: 3,
+        }
+    }
+}
+
+/// `[inbox]`: the Inbox tab and where it reads from (see [`crate::inbox`]).
+///
+/// ```toml
+/// [inbox]
+/// poll_secs = 60
+/// [inbox.sources]
+/// bitbucket = "python3 ~/.hal/inbox/bitbucket/inbox.py"
+/// ```
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct InboxConfig {
+    /// Source name to command. The tab shows while there is one.
+    pub sources: BTreeMap<String, String>,
+    /// How often every source is asked again.
+    pub poll_secs: u64,
+}
+
+impl InboxConfig {
+    pub fn poll(&self) -> Duration {
+        Duration::from_secs(self.poll_secs.max(10))
+    }
+}
+
+impl Default for InboxConfig {
+    fn default() -> Self {
+        Self {
+            sources: BTreeMap::new(),
+            poll_secs: 60,
         }
     }
 }

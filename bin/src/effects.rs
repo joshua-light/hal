@@ -26,6 +26,14 @@ pub(crate) async fn apply_effect(
             let _ = detail_tx.send(session_id).await;
         }
         Effect::SpawnMetricsScan => crate::workers::spawn_metrics(scan_tx.clone()),
+        Effect::RefreshInbox => {
+            for source in hal_lib::inbox::Source::all() {
+                tokio::spawn(crate::workers::ask_inbox_source(scan_tx.clone(), source));
+            }
+        }
+        Effect::InboxPick { source, key, n } => {
+            crate::workers::spawn_inbox_pick(scan_tx.clone(), source, key, n)
+        }
         Effect::BuildSessionIndex => {
             let tx = scan_tx.clone();
             tokio::spawn(async move {

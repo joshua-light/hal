@@ -3,7 +3,9 @@
 //! right.
 
 use super::*;
-use crate::app::{HarnessCommand as H, Section, SessionsCommand as S, Tab, TasksCommand as T};
+use crate::app::{
+    HarnessCommand as H, InboxCommand as I, Section, SessionsCommand as S, Tab, TasksCommand as T,
+};
 use crate::tasks::store::TaskPriority;
 use BoardKey::Do;
 
@@ -115,6 +117,24 @@ pub(super) static MAPS: Keymaps = Keymaps {
         bind!(H::NewSession, [ch('n')], "claude here"),
         bind!(H::Reset, [ch('R')], "reset"),
         bind!(H::CloseDetail, [ESC, F1, ch('q')], "esc/F1" => "list"),
+    ],
+    inbox: &[
+        bind!(I::Pick(1), [ch('1')], "1-9" => "pick"),
+        bind!(I::Pick(2), [ch('2')], join),
+        bind!(I::Pick(3), [ch('3')], join),
+        bind!(I::Pick(4), [ch('4')], join),
+        bind!(I::Pick(5), [ch('5')], join),
+        bind!(I::Pick(6), [ch('6')], join),
+        bind!(I::Pick(7), [ch('7')], join),
+        bind!(I::Pick(8), [ch('8')], join),
+        bind!(I::Pick(9), [ch('9')], join),
+        bind!(I::Open, [ch('o'), ENTER], "o/enter" => "open"),
+        bind!(I::Hide, [ch('x'), DEL], "x" => "hide"),
+        bind!(I::Refresh, [ch('r')], "refresh"),
+        bind!(I::NavDown, [DOWN, ch('j')], "j/k" => "item"),
+        bind!(I::NavUp, [UP, ch('k')], join),
+        bind!(I::PageUp, [PGUP], "pgup/pgdn" => "scroll"),
+        bind!(I::PageDown, [PGDN], join),
     ],
     metrics: &[
         bind!(MetricsKey::Open, [ENTER], "view transcript"),
