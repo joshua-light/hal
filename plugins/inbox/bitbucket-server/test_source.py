@@ -198,6 +198,80 @@ class Group(unittest.TestCase):
         self.assertEqual(group["note"], "1 with Claude")
 
 
+class Review:
+    """A pull request I review, written one event at a time."""
+
+    def __init__(self, status="UNAPPROVED"):
+        self.status, self.activities, self.at, self.head = status, [], 0, "h0"
+
+    def event(self, action, who, **more):
+        self.at += 1
+        self.activities.insert(0, {"action": action, "user": {"slug": who, "displayName": who.title()},
+                                   "createdDate": self.at * 1000, **more})
+
+    def push(self, *commits, removed=0, who=BOB):
+        """Commits as (id, subject) or (id, subject, parents)."""
+        head, self.head = self.head, commits[0][0] if commits else self.head
+        self.event("RESCOPED", who, fromHash=self.head, previousFromHash=head, added={
+            "commits": [{"id": c[0], "displayId": c[0], "message": c[1] + "\n\nBody.",
+                         "parents": [{}] * (c[2] if len(c) > 2 else 1)} for c in commits],
+            "total": len(commits)}, removed={"total": removed})
+
+    def raw(self):
+        return {"id": 7, "title": "Fix it", "author": {"user": {"slug": BOB}},
+                "toRef": {"displayId": "main", "repository": {"slug": "repo", "project": {"key": "P"}}},
+                "fromRef": {"displayId": "fix", "latestCommit": self.head},
+                "links": {"self": [{"href": "https://bb/pr/7"}]}, "updatedDate": self.at * 1000,
+                "reviewers": [{"user": {"slug": ME}, "status": self.status}]}
+
+    def item(self, r=None):
+        files = {"c1": ["src/a.py"], "c2": ["src/{}.py".format(n) for n in range(12)]}
+        groups = source.to_review([self.raw()], ME, {("P", "repo", 7): self.activities},
+                                  Settings(r or rules()), lambda project, repo, commit: files[commit])
+        return groups[0]["items"][0] if groups else None
+
+
+class Pushes(unittest.TestCase):
+    def test_an_approval_hides_the_pull_request_until_someone_pushes_after_it(self):
+        pr = Review("APPROVED")
+        pr.push(("c1", "First"))
+        pr.event("APPROVED", ME)
+        self.assertIsNone(pr.item())
+
+        pr.event("RESCOPED", BOB, fromHash="c1", previousFromHash="c1")  # only main moved
+        self.assertIsNone(pr.item())
+
+        pr.push(("c2", "Second"))
+        item = pr.item()
+        self.assertEqual(item["where"], "approved · 1 new commit")
+        self.assertIn("### 1 push since your approval", item["body"])
+        self.assertIn("- `c2` Second\n  - `src/0.py`", item["body"])
+        self.assertIn("  - _and 2 more_", item["body"])
+        self.assertNotIn("First", item["body"])
+
+    def test_the_news_starts_after_my_last_word_but_not_after_an_agents_under_my_name(self):
+        pr = Review("NEEDS_WORK")
+        pr.push(("c1", "First"))
+        pr.event("REVIEWED", ME)
+        pr.push(("c2", "Second"))
+        pr.event("COMMENTED", ME, comment={"text": "#### Review by Opus\n\nOff by one."})
+        item = pr.item(rules(REVIEW))
+        self.assertEqual(item["where"], "needs work · 1 new commit")
+        self.assertIn("since your review", item["body"])
+        self.assertIn("Second", item["body"])
+
+    def test_without_my_word_the_page_shows_the_newest_push_alone(self):
+        pr = Review()
+        pr.push(("c1", "First"))
+        pr.push(("m1", "Merge main", 2), ("c2", "Second"), removed=3)
+        item = pr.item()
+        self.assertEqual(item["where"], "not reviewed")
+        self.assertIn("### Latest push", item["body"])
+        self.assertIn("**Bob** rewrote the branch: 2 commits in place of 3", item["body"])
+        self.assertIn("- `m1` Merge main _(merge)_\n- `c2` Second", item["body"])
+        self.assertNotIn("First", item["body"])
+
+
 class Run(unittest.TestCase):
     def test_without_a_url_and_token_it_says_what_to_set(self):
         done = subprocess.run([sys.executable, str(HERE / "source.py"), "list"], capture_output=True,

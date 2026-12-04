@@ -11,8 +11,9 @@ What a thread's turn is lives in threads.py.
 The PRs section lists every open pull request you review, drafts left out,
 and those you approved left out until someone pushes after your approval.
 Its key is `review/<project>/<repo>/<number>@<head>`, so one you marked seen
-comes back with its next commit. The Comments section lists the threads
-whose turn is yours, a group per pull request; a thread's key is
+comes back with its next commit, and its page lists the pushes since your
+last word on it (pushes.py). The Comments section lists the threads whose
+turn is yours, a group per pull request; a thread's key is
 `<project>/<repo>/<number>/<root>@<newest>`.
 
     python3 source.py list                    # the listing, as JSON
@@ -22,6 +23,7 @@ whose turn is yours, a group per pull request; a thread's key is
 """
 
 import faulthandler
+import functools
 import hashlib
 import itertools
 import json
@@ -29,10 +31,10 @@ import os
 import re
 import subprocess
 import sys
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pushes
 import threads
 from bitbucket import Bitbucket
 
@@ -44,8 +46,7 @@ NOISE = re.compile(r"^(#+\s|\*\*\[\w+\]\*\*|\s*$)")
 PRS = {"name": "PRs", "icon": ""}
 COMMENTS = {"name": "Comments", "icon": ""}
 
-STATUS = {"APPROVED": "approved", "NEEDS_WORK": "needs work", "UNAPPROVED": "not reviewed",
-          "PUSHED": "new commits since your approval"}
+STATUS = {"APPROVED": "approved", "NEEDS_WORK": "needs work", "UNAPPROVED": "not reviewed"}
 
 
 class Settings:
@@ -153,53 +154,57 @@ def group(activities, pr, me, settings):
     }
 
 
-def approved_and_unchanged(activities, me):
-    """Whether my newest approval is newer than the newest push: approvals
-    can outlive a push, so the status alone does not say."""
-    approved = max((a["createdDate"] for a in activities
-                    if a["action"] == "APPROVED" and a["user"]["slug"] == me), default=None)
-    pushed = max((a["createdDate"] for a in activities
-                  if a["action"] == "RESCOPED" and a.get("fromHash") != a.get("previousFromHash")), default=0)
-    return approved is not None and approved > pushed
-
-
-def to_review(prs, me, history, settings):
+def to_review(prs, me, history, settings, files):
     """The PRs section, a group per repository: one item per open pull
     request I review, keyed by its head commit. Not reviewed come first,
-    newest first."""
-    items = []
-    for raw in prs:
-        if raw.get("draft"):
-            continue
-        pr = pull_request(raw)
-        head = raw["fromRef"]["latestCommit"]
-        status = next((r["status"] for r in raw["reviewers"] if r["user"]["slug"] == me), "UNAPPROVED")
-        if status == "APPROVED":
-            if approved_and_unchanged(history[(pr["project"], pr["repo"], pr["number"])], me):
-                continue
-            status = "PUSHED"
-        author = raw["author"]["user"].get("displayName", pr["author"])
-        items.append(({
-            "key": "review/{}/{}/{}@{}".format(pr["project"], pr["repo"], pr["number"], head),
-            "kind": "review",
-            "title": named(pr),
-            "explainable": bool(settings.explain),
-            "where": STATUS.get(status, status.lower()),
-            "who": author,
-            "url": pr["url"],
-            "body": review_page(raw, author, head),
-        }, pr["repo"], (status != "UNAPPROVED", -raw["updatedDate"])))
-    items.sort(key=lambda found: found[1:])
+    newest first. `files(project, repo, commit)` reads a commit's paths."""
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        found = [f for f in pool.map(lambda raw: review(raw, me, history, settings, files), prs) if f]
+    found.sort(key=lambda f: f[1:])
     return [{"title": "", "project": repo, "section": PRS, "items": [i for i, _, _ in in_it]}
-            for repo, in_it in itertools.groupby(items, key=lambda found: found[1])]
+            for repo, in_it in itertools.groupby(found, key=lambda f: f[1])]
 
 
-def review_page(raw, author, head):
+def review(raw, me, history, settings, files):
+    """One pull request to review as an item, with its repository and its
+    place in the order; None for a draft, or one I approved that nobody
+    pushed to since."""
+    if raw.get("draft"):
+        return None
+    pr = pull_request(raw)
+    activities = history[(pr["project"], pr["repo"], pr["number"])]
+    head = raw["fromRef"]["latestCommit"]
+    status = next((r["status"] for r in raw["reviewers"] if r["user"]["slug"] == me), "UNAPPROVED")
+    # An approval outlives a push, so what is new to an approver is what
+    # came after the approval, whatever they said since.
+    since = pushes.last_word(activities, me, settings.rules,
+                             actions=("APPROVED",) if status == "APPROVED" else pushes.WORDS)
+    news = pushes.pushes(activities, after=since.at if since else 0)
+    if status == "APPROVED" and since and not news:
+        return None
+    where = STATUS.get(status, status.lower())
+    if since and news:
+        where += " · " + pushes.counted(sum(p.commits for p in news), "new commit")
+    author = raw["author"]["user"].get("displayName", pr["author"])
+    commits = functools.partial(files, pr["project"], pr["repo"])
+    return ({
+        "key": "review/{}/{}/{}@{}".format(pr["project"], pr["repo"], pr["number"], head),
+        "kind": "review",
+        "title": named(pr),
+        "explainable": bool(settings.explain),
+        "where": where,
+        "who": author,
+        "url": pr["url"],
+        "body": review_page(raw, author, head, pushes.page(news, since, commits) if news else None),
+    }, pr["repo"], (status != "UNAPPROVED", -raw["updatedDate"]))
+
+
+def review_page(raw, author, head, pushed):
     """A pull request to review, as Markdown: who, where to, who said what,
-    and its description."""
+    the pushes `pushed` I have not seen, and its description."""
     facts = [
         "**{}** wants `{}` in `{}`".format(author, raw["fromRef"]["displayId"], raw["toRef"]["displayId"]),
-        "Head `{}`, updated {}".format(head[:11], time.strftime("%d %b %H:%M", time.localtime(raw["updatedDate"] / 1000))),
+        "Head `{}`, updated {}".format(head[:11], pushes.when(raw["updatedDate"])),
         "Reviewers: " + ", ".join("{} ({})".format(r["user"].get("displayName", r["user"]["slug"]),
                                                    STATUS.get(r["status"], r["status"].lower()))
                                   for r in raw["reviewers"]),
@@ -208,7 +213,8 @@ def review_page(raw, author, head):
     if tasks:
         facts.append("{} open task{}".format(tasks, "s" if tasks != 1 else ""))
     description = (raw.get("description") or "").strip() or "_No description._"
-    return "\n".join("- " + f for f in facts) + "\n\n---\n\n" + description
+    parts = ["\n".join("- " + f for f in facts), pushed, description]
+    return "\n\n---\n\n".join(p for p in parts if p)
 
 
 def listing(settings):
@@ -223,7 +229,8 @@ def listing(settings):
     # By repository; in one, questions first: they are answered with one key.
     groups.sort(key=lambda g: (g["project"], not any(i["kind"] == "question" for i in g["items"]),
                                not g["items"], g["title"]))
-    return {"groups": to_review(raw["REVIEWER"], me, history, settings) + groups}
+    files = pushes.Files(bitbucket, settings.state / "commits")
+    return {"groups": to_review(raw["REVIEWER"], me, history, settings, files.of) + groups}
 
 
 def act(settings, key, action, *args):

@@ -34,6 +34,10 @@ pub const ALL: &[Plugin] = &[Plugin {
             "threads.py",
             include_str!("../../../plugins/inbox/bitbucket-server/threads.py"),
         ),
+        (
+            "pushes.py",
+            include_str!("../../../plugins/inbox/bitbucket-server/pushes.py"),
+        ),
     ],
 }];
 

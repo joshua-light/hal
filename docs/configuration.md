@@ -228,9 +228,13 @@ source runs. A source may keep files in `~/.hal/inbox/<name>/`
 
 Bitbucket Server and Data Center (not Bitbucket Cloud). The PRs section
 lists every open pull request you review: drafts are left out, and so are
-the ones you approved, until someone pushes after your approval. The
-Comments section lists the open threads that wait on you, a group per pull
-request:
+the ones you approved, until someone pushes after your approval. A pull
+request's page lists the pushes since your last word on it (your approval,
+review or comment), newest first: who pushed, each commit, and the files it
+changes. A merge commit's files are not listed, and a rebase or force push
+says how many commits it replaced. Before you say anything, the page shows
+the newest push alone. The Comments section lists the open threads that
+wait on you, a group per pull request:
 
 - On your own pull request, a thread waits on you when someone else has the
   newest word.

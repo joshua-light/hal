@@ -84,6 +84,11 @@ class Bitbucket:
         found = self.request("GET", self.path(project, repo, number) + "/changes", limit=200)
         return [c["path"]["toString"] for c in found.get("values", [])]
 
+    def commit_changes(self, project, repo, commit):
+        """The paths a commit changes, against its first parent."""
+        path = "/projects/{}/repos/{}/commits/{}/changes".format(project, repo, commit)
+        return [c["path"]["toString"] for c in self.pages(path)]
+
     def activities(self, project, repo, number):
         """The pull request's activity, newest first; comment threads among it."""
         return list(self.pages(self.path(project, repo, number) + "/activities"))
