@@ -110,6 +110,7 @@ source.
 | `←` `→` | `h` `l` / `←` `→` | Previous or next column (in the split: its first card) |
 | `↑` `↓` | `k` `j` / `↑` `↓` | Previous or next card (in the split: across columns) |
 | `v` | | Switch between the split (the default) and the kanban board |
+| `D` | | Split: show or hide the Done cards. The list starts with them folded under one header; the board always shows them |
 | `Shift+←` / `Shift+→` | `H` / `L` | Move the card one column left or right. Skips Planning: moving a Planning card right does not approve the plan (`Space` does); moving left from Done reopens into Review |
 | `Ctrl+N` / `Ins` | `a` / `n` | Add a task |
 | `e` | | Open the editor popup on the card's description |

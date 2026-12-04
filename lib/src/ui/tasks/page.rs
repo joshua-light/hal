@@ -2,12 +2,14 @@
 //! left, the selected one's page on the right — its facts, its description
 //! rendered as Markdown, its attachments as a table. `f` moves the keyboard
 //! into the page, which turns the name and description into text fields;
-//! Esc saves and hands it back. The layout is the Sessions tab's
+//! Esc saves and hands it back. The list hides Done under its folded
+//! header until `D`. The layout is the Sessions tab's
 //! ([`crate::ui::split`]).
 
 use super::ago;
 use super::card::state_glyph;
-use crate::app::{visible_task_columns, App, EditorField, View};
+use crate::app::{App, EditorField, TasksCommand, View};
+use crate::keymap::{self, BoardKey};
 use crate::models::SessionState;
 use crate::tasks::store::{Artifact, TaskState, TaskStatus};
 use crate::ui::artifacts::{added_by, display_name, kind_label, size_label};
@@ -39,11 +41,13 @@ pub(crate) fn render_task_page(frame: &mut Frame, area: Rect, app: &mut App) {
     split.dim_unfocused(frame);
 }
 
-/// One row of the list: a column's header, a card under it, or the blank
-/// row between columns.
+/// One row of the list: a column's header, a card under it, the blank row
+/// between columns, or the hidden Done section's header.
 enum Row<'a> {
     Column(TaskStatus, usize),
     Gap,
+    /// Done while the list hides it: its count and the key that shows it.
+    Folded(usize),
     Card {
         col: usize,
         row: usize,
@@ -55,7 +59,7 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
     let area = split.sidebar;
     let sessions = app.sessions_by_tmux();
     let mut rows: Vec<Row> = Vec::new();
-    for (ci, status) in visible_task_columns().into_iter().enumerate() {
+    for (ci, status) in app.listed_columns() {
         let cards = app.task_display_column(status);
         if cards.is_empty() {
             continue;
@@ -70,6 +74,21 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
             task,
         }));
     }
+    // Hidden cards still say they exist, as a filter does.
+    let done = match app.tasks.shows_done() {
+        true => 0,
+        false => app.task_display_column(TaskStatus::Done).len(),
+    };
+    if done > 0 {
+        if !rows.is_empty() {
+            rows.push(Row::Gap);
+        }
+        rows.push(Row::Folded(done));
+    }
+    let show_key = keymap::key_for(
+        app.keys.maps().board,
+        BoardKey::Do(TasksCommand::ToggleDone),
+    );
     let cursor = (app.tasks.col, app.tasks.row);
     let selected = rows
         .iter()
@@ -89,7 +108,13 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
     {
         let line = Rect::new(area.x, area.y + y as u16, area.width, 1);
         match row {
-            Row::Column(status, n) => render_column_header(frame, line, *status, *n),
+            Row::Column(status, n) => {
+                render_column_header(frame, line, *status, *n, None);
+            }
+            Row::Folded(n) => {
+                let hint = format!("{}: show ", show_key);
+                render_column_header(frame, line, TaskStatus::Done, *n, Some(hint));
+            }
             Row::Gap => {}
             Row::Card { col, row, task } => {
                 let mark = match state_glyph(task, task.status, &sessions) {
@@ -115,20 +140,30 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
 }
 
 /// ` 󰄱 To-Do 2 ──────`: the column, its card count, then a rule to the
-/// edge, as the Sessions list heads a project.
-fn render_column_header(frame: &mut Frame, area: Rect, status: TaskStatus, n: usize) {
+/// edge, as the Sessions list heads a project. A folded column (`hint` is
+/// the key that unfolds it) is dimmed, and the hint ends its rule.
+fn render_column_header(
+    frame: &mut Frame,
+    area: Rect,
+    status: TaskStatus,
+    n: usize,
+    hint: Option<String>,
+) {
     let (icon, color) = task_status_meta(status);
+    let title_style = match hint {
+        Some(_) => Style::default().fg(DIM_TEXT),
+        None => Style::default().fg(color).add_modifier(Modifier::BOLD),
+    };
     let title = format!(" {} {} ", icon, status.board_label());
     let count = format!("{} ", n);
-    let used = title.width() + count.width();
+    let hint = hint.map(|h| format!(" {}", h)).unwrap_or_default();
+    let used = title.width() + count.width() + hint.width();
     let rule = "─".repeat((area.width as usize).saturating_sub(used));
     let line = Line::from(vec![
-        Span::styled(
-            title,
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
+        Span::styled(title, title_style),
         Span::styled(count, Style::default().fg(DIM_TEXT)),
         Span::styled(rule, Style::default().fg(separator_fg())),
+        Span::styled(hint, Style::default().fg(DIM_TEXT)),
     ]);
     frame.render_widget(Paragraph::new(line), area);
 }
@@ -572,6 +607,46 @@ mod tests {
             assert_eq!(app.task_in_hand().unwrap().task_id, id);
             app.attach_text_to_selected("note for held").unwrap();
             assert_eq!(app.tasks.board.get(&id).unwrap().artifacts.len(), 1);
+        });
+    }
+
+    #[test]
+    fn the_list_folds_done_until_d() {
+        with_temp_home(|| {
+            let mut app = App::new();
+            let open = app.tasks.board.add("open card").unwrap().unwrap();
+            let done = app.tasks.board.add("done card").unwrap().unwrap();
+            app.tasks
+                .board
+                .set_status(&done, crate::tasks::store::TaskStatus::Done)
+                .unwrap();
+            app.focus_task(&open);
+            assert!(!app.tasks.show_done);
+
+            // Folded: the count and the key, not the card; the cursor
+            // cannot walk into it.
+            let out = render(&mut app);
+            assert!(out.contains("D: show"), "{out}");
+            assert!(!out.contains("done card"), "{out}");
+            app.task_page_step(1);
+            assert_eq!(app.selected_board_task().unwrap().task_id, open);
+
+            // `D` unfolds it, and the cursor reaches the Done card.
+            app.toggle_show_done();
+            let out = render(&mut app);
+            assert!(out.contains("done card"), "{out}");
+            assert!(!out.contains("D: show"), "{out}");
+            app.task_page_step(1);
+            assert_eq!(app.selected_board_task().unwrap().task_id, done);
+
+            // Folding it again takes the cursor to the card above.
+            app.toggle_show_done();
+            assert_eq!(app.selected_board_task().unwrap().task_id, open);
+
+            // A card asked for by id is shown, Done or not.
+            app.focus_task(&done);
+            assert!(app.tasks.show_done);
+            assert_eq!(app.selected_board_task().unwrap().task_id, done);
         });
     }
 

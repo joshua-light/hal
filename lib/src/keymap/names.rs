@@ -92,6 +92,7 @@ impl Action for BoardKey {
             T::OpenRename => "rename",
             T::OpenEdit => "edit",
             T::ToggleLayout => "layout",
+            T::ToggleDone => "show_done",
             T::OpenAttachInput { from_info: false } => "attach",
             T::DeleteSelected => "delete",
             T::UndoDelete => "undo",

@@ -170,7 +170,8 @@ impl App {
     /// (Space stays the approve path). Review is normally reached by the
     /// card's own `PR:` note; by hand it is the column before Done, and a
     /// Done card reopens into it. Moving into Done closes the live agent
-    /// session exactly like Space. The cursor rides with the card. Returns
+    /// session exactly like Space. The cursor rides with the card, unless
+    /// the card leaves for a Done the split hides. Returns
     /// `None` when no task is focused or the move runs off the board's edge.
     pub fn move_selected_task(&mut self, dir: i8) -> Option<String> {
         let t = self.selected_board_task()?;
@@ -190,7 +191,10 @@ impl App {
         };
         if to == TaskStatus::Done {
             let msg = self.finish_task(&id, &preview, tmux.as_deref());
-            self.focus_task(&id);
+            // Into a hidden Done the card goes alone, as with Space.
+            if self.tasks.shows_done() {
+                self.focus_task(&id);
+            }
             return Some(msg);
         }
         let from_planning = t.status == TaskStatus::Planning;

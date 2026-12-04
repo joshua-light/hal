@@ -66,6 +66,7 @@ pub(super) static MAPS: Keymaps = Keymaps {
         bind!(Do(T::OpenAddInput), [NEW, INS], "ctrl+n" => "add"),
         bind!(Do(T::OpenTaskInfo), [ch('f')], "edit"),
         bind!(Do(T::ToggleLayout), [ch('v')], "layout"),
+        bind!(Do(T::ToggleDone), [ch('D')], "done"),
         bind!(Do(T::FocusAgent), [ENTER], "focus agent"),
         bind!(Do(T::OpenEdit), [ch('e')], "editor"),
         bind!(Do(T::OpenAssignPicker), [ch('s')], "assign agent"),

@@ -26,6 +26,9 @@ Moving a card to Done closes its live session but keeps the binding, so `Enter`
 on a Done card still reopens the transcript. Cards whose agent waits on you
 float to the top of Planning and In Progress.
 
+The split's list folds Done into one header with its count; `D` shows the
+cards, and `D` again hides them. The kanban board (`v`) always shows Done.
+
 ### Notes are the record
 
 A note is text attached to a card: `p` pastes one, `hal board note` adds

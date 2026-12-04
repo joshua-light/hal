@@ -2,7 +2,7 @@ use super::Effect;
 use crate::app::{App, TasksLayout};
 use crate::config;
 use crate::models;
-use crate::tasks::store::TaskPriority;
+use crate::tasks::store::{TaskPriority, TaskStatus};
 
 /// Tasks-tab commands: the grid actions and the input/tags/filter submit
 /// arms. Typing into those buffers stays in `bin/src/keys/tasks.rs`.
@@ -51,6 +51,8 @@ pub enum TasksCommand {
     OpenTaskInfo,
     /// `v` — switch between the split and the kanban board.
     ToggleLayout,
+    /// `D` — show or hide the split's Done section.
+    ToggleDone,
     /// `A` on the grid / `a` inside the Task Info popup — open the attach
     /// input (paste a file path or URL). `from_info` routes submit/cancel
     /// back to where it was opened.
@@ -87,6 +89,15 @@ impl App {
                     TasksLayout::Split => TasksLayout::Board,
                     TasksLayout::Board => TasksLayout::Split,
                 };
+                // A Done card under the cursor stays in sight in the split.
+                self.tasks.show_done |= self.tasks.col_status() == TaskStatus::Done;
+            }
+            ToggleDone => {
+                let msg = match self.tasks.layout {
+                    TasksLayout::Split => self.toggle_show_done(),
+                    TasksLayout::Board => "the board always shows done tasks".into(),
+                };
+                self.set_status(msg);
             }
             MoveTaskRight => {
                 let msg = self.move_selected_task(1);
@@ -402,9 +413,31 @@ mod tests {
     }
 
     #[test]
+    fn a_card_moved_into_a_hidden_done_leaves_the_cursor_behind() {
+        crate::test_util::with_temp_home(|| {
+            let (mut app, _rt) = task_app();
+            let stays = app.tasks.board.add("stays").unwrap().unwrap();
+            let goes = app.tasks.board.add("goes").unwrap().unwrap();
+            for id in [&stays, &goes] {
+                for status in [TaskStatus::Running, TaskStatus::Review] {
+                    app.tasks.board.set_status(id, status).unwrap();
+                }
+            }
+            app.focus_task(&goes);
+            tasks(&mut app, TasksCommand::MoveTaskRight);
+            assert_eq!(app.tasks.board.get(&goes).unwrap().status, TaskStatus::Done);
+            assert!(!app.tasks.show_done);
+            assert_eq!(app.selected_board_task().unwrap().task_id, stays);
+        });
+    }
+
+    #[test]
     fn move_task_right_and_left_walk_columns() {
         crate::test_util::with_temp_home(|| {
             let (mut app, _rt) = task_app();
+            // The board, where Done is always in sight and the cursor rides
+            // with the card the whole way.
+            app.tasks.layout = TasksLayout::Board;
             let id = app.tasks.board.add("walk me").unwrap().unwrap();
             app.focus_task(&id);
             // Manual moves hop over Planning: Backlog → Running → Review →

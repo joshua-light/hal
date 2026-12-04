@@ -127,6 +127,11 @@ pub struct TasksView {
     pub info_sel: usize,
     /// The split (list and page, the default) or the kanban board.
     pub layout: TasksLayout,
+    /// The split's list shows its Done section (`D`). Off by default: the
+    /// list is for work in hand, and Done only grows. In-memory, like
+    /// [`Self::layout`]; the board always shows Done (see
+    /// [`Self::shows_done`]).
+    pub show_done: bool,
     /// Frozen display order (task ids) for the live columns. The
     /// needs-input float is computed once on tab entry
     /// ([`crate::app::App::refresh_in_progress_order`]) instead of on every
@@ -163,6 +168,7 @@ impl TasksView {
             attach_note: true,
             info_sel: 0,
             layout: TasksLayout::default(),
+            show_done: false,
             in_progress_order: Vec::new(),
             filter: String::new(),
             undo: None,
@@ -212,6 +218,12 @@ impl TasksView {
 
     pub fn take_persistence_error(&mut self) -> Option<String> {
         self.persistence_error.take()
+    }
+
+    /// Whether Done cards are on screen: always on the board, in the split
+    /// only after `D`.
+    pub fn shows_done(&self) -> bool {
+        self.layout == TasksLayout::Board || self.show_done
     }
 
     pub fn col_status(&self) -> TaskStatus {

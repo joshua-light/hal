@@ -87,7 +87,8 @@ impl App {
     /// Move the cursor to `id` wherever it now renders (e.g. after a status
     /// transition or an assignment carried the card to another column).
     /// Resolves against the visible columns, so a Planning card lands under
-    /// In Progress when the Planning column is hidden.
+    /// In Progress when the Planning column is hidden. A card asked for by
+    /// id is a card to be seen: a Done one opens the split's Done section.
     pub fn focus_task(&mut self, id: &str) {
         for (ci, col) in visible_task_columns().iter().enumerate() {
             let row = self
@@ -97,6 +98,7 @@ impl App {
             if let Some(ri) = row {
                 self.tasks.col = ci;
                 self.tasks.row = ri;
+                self.tasks.show_done |= *col == TaskStatus::Done && !self.tasks.shows_done();
                 return;
             }
         }

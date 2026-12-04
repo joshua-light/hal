@@ -2,6 +2,7 @@
 //! card attachments: notes, files and URLs.
 
 use crate::app::{App, View};
+use crate::tasks::store::TaskStatus;
 
 /// Short display name for an attachment in status messages: the URL itself
 /// for URL artifacts, the caption for notes (their `original` names an
@@ -120,13 +121,37 @@ impl App {
         }
     }
 
-    /// Every visible card as (column, row), in list order.
+    /// Every listed card as (column, row), in list order.
     fn list_order(&self) -> Vec<(usize, usize)> {
-        crate::app::visible_task_columns()
-            .iter()
-            .enumerate()
-            .flat_map(|(ci, col)| (0..self.task_display_column(*col).len()).map(move |ri| (ci, ri)))
+        self.listed_columns()
+            .into_iter()
+            .flat_map(|(ci, col)| (0..self.task_display_column(col).len()).map(move |ri| (ci, ri)))
             .collect()
+    }
+
+    /// The columns the split lists, as (cursor column, status): every
+    /// visible one, Done only while [`super::TasksView::shows_done`].
+    pub fn listed_columns(&self) -> Vec<(usize, TaskStatus)> {
+        crate::app::visible_task_columns()
+            .into_iter()
+            .enumerate()
+            .filter(|&(_, s)| s != TaskStatus::Done || self.tasks.shows_done())
+            .collect()
+    }
+
+    /// `D` in the split: show or hide the Done section. Hiding it while the
+    /// cursor sits on a Done card moves the cursor to the last listed card,
+    /// the one right above the section.
+    pub fn toggle_show_done(&mut self) -> String {
+        self.tasks.show_done = !self.tasks.show_done;
+        let on_hidden = self.tasks.col_status() == TaskStatus::Done;
+        if !self.tasks.shows_done() && on_hidden {
+            (self.tasks.col, self.tasks.row) = self.list_order().last().copied().unwrap_or((0, 0));
+        }
+        match self.tasks.show_done {
+            true => "done tasks shown".into(),
+            false => "done tasks hidden".into(),
+        }
     }
 
     /// The attachment under the Task Info popup cursor, if any. Used by the
