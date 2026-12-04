@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use super::chore::chore_kind;
 use crate::agent::AgentConfig;
 use crate::bookmarks::Bookmarks;
-use crate::link::{Chore, Link, ReviewLink, TaskLink};
+use crate::link::{Chore, Link, PullRequestUrl, ReviewLink, TaskLink};
 use crate::ops::OpError;
 use crate::platform::paths::expand_home;
 use crate::sessions::scanner;
@@ -89,7 +90,7 @@ pub fn target(link: &Link, agent: Option<&str>) -> Result<LinkTarget, OpError> {
 /// all come from the server — so a repository nobody has cloned here is
 /// reviewed from the pull request alone, and the prompt says so.
 fn review_target(review: &ReviewLink, agent: AgentConfig) -> Result<LinkTarget, OpError> {
-    let checkout = folder_named(review.pr.repo());
+    let checkout = checkout_for(&review.pr);
     let prompt = match checkout {
         Some(_) => review.prompt(),
         None => review.prompt_without_checkout(),
@@ -112,11 +113,11 @@ fn review_target(review: &ReviewLink, agent: AgentConfig) -> Result<LinkTarget, 
 /// commits and pushes, so without a working tree there is nothing to do.
 fn chore_target(chore: &dyn Chore, agent: AgentConfig) -> Result<LinkTarget, OpError> {
     chore_kind(chore)?;
-    let repo = chore.pr().repo();
-    let cwd = folder_named(repo).ok_or_else(|| {
+    let pr = chore.pr();
+    let cwd = checkout_for(pr).ok_or_else(|| {
         OpError::NotFound(format!(
-            "no known folder named `{}` — bookmark the checkout, or the folder it sits in, in hal and retry",
-            repo
+            "no known checkout of `{}` — bookmark the checkout, or the folder it sits in, in hal and retry",
+            pr.repo()
         ))
     })?;
     Ok(LinkTarget {
@@ -186,12 +187,10 @@ pub(super) fn live_session_in(
     (same_place && alive(tmux)).then(|| tmux.to_string())
 }
 
-/// The first known folder whose name is `repo` (case-insensitive) and that
-/// still exists on disk. Precedence follows the hub's folder picker —
-/// bookmarks, then session cwds newest-first — and only then the folders
-/// directly inside a bookmark, so a bookmarked parent such as `~/git/team`
-/// finds every checkout cloned into it without a bookmark of its own.
-fn folder_named(repo: &str) -> Option<PathBuf> {
+/// Search bookmarks, session cwds newest-first, then direct children of
+/// bookmarks. A Bitbucket candidate must also have the PR repository as its
+/// Git origin.
+fn checkout_for(pr: &PullRequestUrl) -> Option<PathBuf> {
     let bookmarks = Bookmarks::load().list();
     let children = bookmarks.iter().flat_map(|b| subfolders(b));
     bookmarks
@@ -199,7 +198,28 @@ fn folder_named(repo: &str) -> Option<PathBuf> {
         .cloned()
         .chain(session_folders())
         .chain(children)
-        .find(|path| is_named(path, repo) && path.is_dir())
+        .filter(|path| is_named(path, pr.repo()) && path.is_dir())
+        .find(|path| {
+            pr.bitbucket_project().is_none()
+                || origin(path).is_some_and(|origin| pr.matches_bitbucket_origin(&origin))
+        })
+}
+
+fn origin(path: &Path) -> Option<String> {
+    if !path.join(".git").exists() {
+        return None;
+    }
+    let output = Command::new("git")
+        .args(["remote", "get-url", "origin"])
+        .current_dir(path)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout)
+        .ok()
+        .map(|url| url.trim_end().to_owned())
 }
 
 fn is_named(path: &Path, name: &str) -> bool {
@@ -233,6 +253,22 @@ mod tests {
     #[cfg(unix)]
     fn link_of(raw: &str) -> Link {
         raw.parse().expect("parse")
+    }
+
+    #[cfg(unix)]
+    fn checkout(path: &Path, origin: &str) {
+        std::fs::create_dir_all(path).expect("checkout folder");
+        for args in [
+            &["init", "--quiet"][..],
+            &["remote", "add", "origin", origin],
+        ] {
+            let status = Command::new("git")
+                .args(args)
+                .current_dir(path)
+                .status()
+                .expect("git");
+            assert!(status.success(), "git {args:?}");
+        }
     }
 
     #[test]
@@ -271,16 +307,52 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
-    fn a_fix_lands_in_a_checkout_inside_a_bookmark() {
+    fn pr_links_skip_a_same_named_checkout_from_another_project() {
         crate::test_util::with_temp_home(|| {
-            let team = dirs::home_dir().expect("home").join("git").join("team");
-            std::fs::create_dir_all(team.join("Sample-App")).expect("checkout");
-            Bookmarks::load().toggle(team.clone());
-            let link = link_of(
-                "hal://fix?pr=https://bitbucket.example.com/projects/APP/repos/sample-app/pull-requests/32",
+            let git = dirs::home_dir().expect("home").join("git");
+            let tools = git.join("tools");
+            let gameai = git.join("game-ai");
+            let tools_checkout = tools.join("marketplace");
+            let gameai_checkout = gameai.join("marketplace");
+            checkout(
+                &tools_checkout,
+                "https://bitbucket.example.com/scm/tools/Marketplace.git",
             );
-            let target = target(&link, Some("claude")).expect("target");
-            assert_eq!(target.cwd, team.join("Sample-App"));
+            checkout(
+                &gameai_checkout,
+                "ssh://git@bitbucket.example.com:7999/gameai/marketplace.git",
+            );
+            Bookmarks::load().toggle(tools);
+            let pr =
+                "https://bitbucket.example.com/projects/GAMEAI/repos/marketplace/pull-requests/13";
+            let review = link_of(&format!("hal://review?depth=light&pr={pr}"));
+            let fix = link_of(&format!("hal://fix?pr={pr}"));
+            let merge = link_of(&format!("hal://merge-target?pr={pr}"));
+
+            let remote_review = target(&review, Some("claude")).expect("review from home");
+            assert_eq!(remote_review.cwd, dirs::home_dir().expect("home"));
+            assert!(remote_review.prompt.contains("no local checkout"));
+            for link in [&fix, &merge] {
+                assert!(matches!(
+                    target(link, Some("claude")),
+                    Err(OpError::NotFound(_))
+                ));
+            }
+
+            Bookmarks::load().toggle(gameai);
+            for link in [&review, &fix, &merge] {
+                assert_eq!(
+                    target(link, Some("claude")).expect("target").cwd,
+                    gameai_checkout
+                );
+            }
+
+            let tools_pr = pr.replace("/GAMEAI/", "/TOOLS/");
+            let tools_review = link_of(&format!("hal://review?depth=light&pr={tools_pr}"));
+            assert_eq!(
+                target(&tools_review, Some("claude")).expect("target").cwd,
+                tools_checkout
+            );
         });
     }
 
@@ -289,7 +361,10 @@ mod tests {
     fn a_bookmark_grandchild_is_not_a_checkout() {
         crate::test_util::with_temp_home(|| {
             let git = dirs::home_dir().expect("home").join("git");
-            std::fs::create_dir_all(git.join("team").join("sample-app")).expect("checkout");
+            checkout(
+                &git.join("team").join("sample-app"),
+                "https://bitbucket.example.com/scm/APP/sample-app.git",
+            );
             Bookmarks::load().toggle(git);
             let link = link_of(
                 "hal://fix?pr=https://bitbucket.example.com/projects/APP/repos/sample-app/pull-requests/32",
