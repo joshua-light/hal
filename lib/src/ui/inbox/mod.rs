@@ -405,6 +405,32 @@ mod tests {
         });
     }
 
+    // A click on an item's row puts the cursor on it; headings take none.
+    #[test]
+    fn a_click_on_a_row_selects_its_item() {
+        use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        crate::test_util::with_temp_home(|| {
+            let mut app = App::new();
+            app.current_tab = crate::app::Tab::Inbox;
+            app.inbox.update("bb", Ok(listing()), &["bb"]);
+            render(&mut app, 120, 16);
+            assert!(app.wants_mouse());
+            let click = |row| MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 3,
+                row,
+                modifiers: KeyModifiers::NONE,
+            };
+
+            app.mouse(click(2));
+            assert_eq!(app.inbox.selected().unwrap().item.key, "b@1");
+            app.mouse(click(0));
+            assert_eq!(app.inbox.selected().unwrap().item.key, "b@1");
+            app.mouse(click(1));
+            assert_eq!(app.inbox.selected().unwrap().item.key, "a@1");
+        });
+    }
+
     #[test]
     fn a_failed_source_says_why() {
         crate::test_util::with_temp_home(|| {

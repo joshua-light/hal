@@ -15,8 +15,9 @@ use ratatui::layout::{Position, Rect};
 /// - `ui/sessions/grid.rs` and `ui/sessions/list.rs` write
 ///   [`Self::grid_scroll`] through `sessions::keep_in_view` (one writer per
 ///   layout); `ui/sessions/detail.rs` clamps [`Self::popup_scroll`].
-/// - `ui/sessions/split.rs` writes [`Self::dock_size`]; it and
-///   `ui/agents/list.rs` write [`Self::split`] for the tab on screen.
+/// - `ui/sessions/split.rs` writes [`Self::dock_size`]; it,
+///   `ui/agents/list.rs`, `ui/inbox/mod.rs` and `ui/tasks/page.rs` write
+///   [`Self::split`] for the tab on screen.
 /// - `ui/chrome.rs` writes [`Self::tabs`]; `ui/tasks/mod.rs` writes
 ///   [`Self::task_columns`] and [`Self::task_cards`]; `ui/sessions/grid.rs`
 ///   and `ui/sessions/list.rs` write [`Self::sessions`].
@@ -113,7 +114,8 @@ impl<T> Default for Targets<T> {
 /// A sidebar-and-page tab as last drawn: the sidebar, the page beside it
 /// (either empty when the screen is too narrow for both), and the item each
 /// visible sidebar row shows, top to bottom — `None` for headers and gaps.
-/// Sessions are `(group, index)`; the flat Agents list is `(0, index)`.
+/// Sessions are `(group, index)`; the flat Agents and Inbox lists are
+/// `(0, index)`; task cards are `(column, row)`, the board's cursor.
 #[derive(Default)]
 pub struct SplitAreas {
     pub sidebar: Rect,

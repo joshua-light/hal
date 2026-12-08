@@ -228,8 +228,8 @@ select text, drag with your terminal's bypass modifier held: usually
 | Where | Click | Wheel |
 |---|---|---|
 | Tab strip | Open the tab, with the keyboard on its list | |
-| Sidebar (Sessions split, Agents) | Put the cursor on the row and the keyboard on the list | Move the cursor |
-| Page beside it | Give the page the keyboard; once the Sessions dock has it, clicks go to its pane | Scroll the page |
+| Sidebar (Sessions and Tasks splits, Agents, Inbox) | Put the cursor on the row and the keyboard on the list; a task page being edited saves first, as `Esc` does | Move the cursor |
+| Page beside it | Give the page the keyboard (the task page opens to edit, as `f` does); once the Sessions dock has it, clicks go to its pane | Scroll the page; on the Tasks split, move the cursor |
 | Sessions list and cards | Put the cursor on the session | Move the cursor |
 | Tasks board | Put the cursor on the card; on a column's empty space, on that column | Move the cursor in the column |
 | Metrics | | Move the cursor |

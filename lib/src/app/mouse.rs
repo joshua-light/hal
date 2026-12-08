@@ -4,10 +4,11 @@
 //! keyboard. The wheel moves the cursor as the arrow keys would, or scrolls
 //! the page under the pointer. A pane with the keyboard takes every other
 //! event. In the task editor, popup or page, a click puts the text cursor
-//! where it lands.
+//! where it lands; on the task page, one on the list or the tab strip
+//! saves the page and hands the keyboard back, as Esc does.
 
 use super::{App, Command, Effect, GlobalCommand, HarnessCommand, InboxCommand};
-use super::{SessionsCommand, SessionsLayout, Tab, TasksCommand, View};
+use super::{SessionsCommand, SessionsLayout, Tab, TasksCommand, TasksLayout, View};
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
@@ -17,39 +18,39 @@ impl App {
     /// turns the wheel into arrow keys, and over the dock those would move
     /// the list's cursor.
     pub fn wants_mouse(&self) -> bool {
-        self.tab_on_screen() || self.in_task_editor() || self.view == View::TmuxPane
+        self.tab_on_screen() || matches!(self.view, View::TaskInput | View::TmuxPane)
     }
 
-    fn in_task_editor(&self) -> bool {
-        matches!(self.view, View::TaskInput | View::TaskInfo)
-    }
-
-    /// Whether the tab's body is on screen with nothing over it: the dock
-    /// and the Agents page are drawn inside it; every other view is a popup
-    /// or an editor.
+    /// Whether the tab's body is on screen with nothing over it: the dock,
+    /// the Agents page and the task page are drawn inside it; every other
+    /// view is a popup or an editor.
     fn tab_on_screen(&self) -> bool {
-        matches!(self.view, View::Grid | View::Dock | View::AgentDetail)
+        matches!(
+            self.view,
+            View::Grid | View::Dock | View::AgentDetail | View::TaskInfo
+        )
     }
 
     fn split_on_screen(&self) -> bool {
         match self.current_tab {
             Tab::Sessions => self.sessions.layout == SessionsLayout::Split,
+            Tab::Tasks => self.tasks.layout == TasksLayout::Split,
             Tab::Agents | Tab::Inbox => true,
-            Tab::Tasks | Tab::Metrics => false,
+            Tab::Metrics => false,
         }
     }
 
     /// Whether the keyboard is on the page rather than the list.
     fn page_has_keyboard(&self) -> bool {
-        matches!(self.view, View::Dock | View::AgentDetail)
+        matches!(self.view, View::Dock | View::AgentDetail | View::TaskInfo)
     }
 
     /// Route a captured mouse event. A click that opens a tab, moves the
-    /// focus or the cursor goes no further; one inside the pane that already
-    /// has the keyboard does. The dock's pane takes the wheel over it even
-    /// without the keyboard.
+    /// focus or the cursor goes no further; one inside the pane or the task
+    /// page that already has the keyboard does. The dock's pane takes the
+    /// wheel over it even without the keyboard.
     pub fn mouse(&mut self, ev: MouseEvent) -> Vec<Effect> {
-        if self.in_task_editor() {
+        if self.view == View::TaskInput {
             self.editor_mouse(ev);
             return Vec::new();
         }
@@ -57,6 +58,10 @@ impl App {
             return self.open_tab(tab);
         }
         if self.click_moves_focus(ev) || self.click_moves_cursor(ev) {
+            return Vec::new();
+        }
+        if self.view == View::TaskInfo {
+            self.editor_mouse(ev);
             return Vec::new();
         }
         if let Some(pane) = self.focused_pane() {
@@ -238,7 +243,15 @@ impl App {
                     self.inbox.select(index);
                 }
             }
-            Tab::Tasks | Tab::Metrics => {}
+            Tab::Tasks => {
+                if self.view == View::TaskInfo {
+                    self.close_task_info();
+                }
+                if let Some((col, row)) = item {
+                    self.tasks.focus(col, row);
+                }
+            }
+            Tab::Metrics => {}
         }
     }
 
@@ -249,7 +262,8 @@ impl App {
                 self.execute(Command::Harness(HarnessCommand::OpenDetail));
                 true
             }
-            Tab::Inbox | Tab::Tasks | Tab::Metrics => false,
+            Tab::Tasks => self.enter_task_info(),
+            Tab::Inbox | Tab::Metrics => false,
         }
     }
 }

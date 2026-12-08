@@ -32,6 +32,8 @@ const TABLE_ROWS: usize = 8;
 
 pub(crate) fn render_task_page(frame: &mut Frame, area: Rect, app: &mut App) {
     let split = Split::of(area, app.view == View::TaskInfo);
+    app.render.split = Default::default();
+    app.render.split.page = split.page;
     if !split.sidebar.is_empty() {
         render_list(frame, split, app);
     }
@@ -100,6 +102,7 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
         keep_row_in_view(&mut scroll, head, area.height);
         keep_row_in_view(&mut scroll, sel, area.height);
     }
+    let mut targets = Vec::new();
     for (y, row) in rows
         .iter()
         .skip(scroll as usize)
@@ -107,6 +110,10 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
         .enumerate()
     {
         let line = Rect::new(area.x, area.y + y as u16, area.width, 1);
+        targets.push(match row {
+            Row::Card { col, row, .. } => Some((*col, *row)),
+            _ => None,
+        });
         match row {
             Row::Column(status, n) => {
                 render_column_header(frame, line, *status, *n, None);
@@ -137,6 +144,8 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
     }
     drop(sessions);
     app.render.task_page_list_scroll = scroll;
+    app.render.split.sidebar = area;
+    app.render.split.rows = targets;
 }
 
 /// ` 󰄱 To-Do 2 ──────`: the column, its card count, then a rule to the
@@ -647,6 +656,64 @@ mod tests {
             app.focus_task(&done);
             assert!(app.tasks.show_done);
             assert_eq!(app.selected_board_task().unwrap().task_id, done);
+        });
+    }
+
+    fn click(column: u16, row: u16) -> crossterm::event::MouseEvent {
+        use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    /// The screen row the list drew `task`'s card on.
+    fn row_of(app: &App, task: &str) -> u16 {
+        let split = &app.render.split;
+        let at = split
+            .rows
+            .iter()
+            .position(|item| {
+                item.and_then(|(col, row)| {
+                    let status = crate::app::visible_task_columns()[col];
+                    app.task_display_column(status).get(row).copied()
+                })
+                .is_some_and(|t| t.task_id == task)
+            })
+            .expect("card drawn");
+        split.sidebar.y + at as u16
+    }
+
+    // The split answers the mouse as the Sessions one does: a card's row
+    // takes the cursor, the page takes the keyboard, and the list takes it
+    // back, saving the page as Esc would.
+    #[test]
+    fn a_click_picks_a_card_and_the_page_takes_the_keyboard() {
+        with_temp_home(|| {
+            let mut app = App::new();
+            app.current_tab = crate::app::Tab::Tasks;
+            let first = app.tasks.board.add("first").unwrap().unwrap();
+            let second = app.tasks.board.add("second").unwrap().unwrap();
+            app.focus_task(&first);
+            assert!(app.wants_mouse());
+
+            render(&mut app);
+            app.mouse(click(3, row_of(&app, &second)));
+            assert_eq!(app.selected_board_task().unwrap().task_id, second);
+
+            let page = app.render.split.page;
+            app.mouse(click(page.x + 5, page.y + 5));
+            assert_eq!(app.view, crate::app::View::TaskInfo);
+            assert!(app.wants_mouse());
+
+            render(&mut app);
+            app.tasks.editor.description.insert_str("edited");
+            app.mouse(click(3, row_of(&app, &first)));
+            assert_eq!(app.view, crate::app::View::Grid);
+            assert_eq!(app.selected_board_task().unwrap().task_id, first);
+            assert_eq!(app.tasks.board.get(&second).unwrap().prompt, "secondedited");
         });
     }
 
