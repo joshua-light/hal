@@ -3,14 +3,15 @@
 //!
 //! A row's dot says what the item wants: blue when it offers options to
 //! pick, as a session asking a question is; green when it waits for you to
-//! read it and act; gray when you already did your part. A thread's page
+//! read it and act; gray when you already did your part. A source that
+//! names the item's `color` has the last word on it. A thread's page
 //! opens on its newest word, where the news is, and `pgup` reads back; any
 //! other page opens at its top.
 //!
 //! - `thread`: an item's conversation, comment by comment
 
 use crate::app::{App, Explanation, Picked, Row};
-use crate::ui::common::Dot;
+use crate::ui::common::{state_dot, Dot};
 use crate::ui::palette::{accent_fg, separator_fg, DIM_TEXT, LABEL_GRAY, MUTED_TEXT};
 use crate::ui::split::{keep_row_in_view, page_title, project_line, render_row, SidebarRow, Split};
 use ratatui::layout::Rect;
@@ -77,6 +78,15 @@ fn dot(picked: &Picked) -> Dot {
     }
 }
 
+/// An item's dot as drawn: in the colour its source names, else its
+/// [`dot`]'s.
+fn mark(picked: &Picked) -> Span<'static> {
+    match picked.item.color {
+        Some(color) => Span::styled(state_dot(), Style::default().fg(color.0)),
+        None => dot(picked).span(),
+    }
+}
+
 fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
     let errors = error_lines(app);
     let area = split.sidebar;
@@ -132,7 +142,7 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
                     false => Color::White,
                 };
                 let row = SidebarRow {
-                    mark: dot(picked).span(),
+                    mark: mark(picked),
                     name: picked.item.title.clone(),
                     name_style: Style::default().fg(name),
                 };
@@ -222,7 +232,7 @@ fn render_page(frame: &mut Frame, split: Split, app: &mut App) {
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
-    let mut block = split.page_block(page_title(dot(&picked).span(), &who));
+    let mut block = split.page_block(page_title(mark(&picked), &who));
     if let Some(place) = item.place.as_deref() {
         block = block.title(
             Line::from(Span::styled(
@@ -428,6 +438,36 @@ mod tests {
             assert_eq!(app.inbox.selected().unwrap().item.key, "b@1");
             app.mouse(click(1));
             assert_eq!(app.inbox.selected().unwrap().item.key, "a@1");
+        });
+    }
+
+    // The colour a source names paints the dot in the list and on the
+    // page; a colour that is not one fails the listing, not the frame.
+    #[test]
+    fn a_source_names_its_items_colour() {
+        crate::test_util::with_temp_home(|| {
+            let parsed: Listing = serde_json::from_str(
+                r#"{"groups": [{"items": [{"key": "a", "title": "Fix it", "color": "yellow"}]}]}"#,
+            )
+            .unwrap();
+            let mut app = App::new();
+            app.inbox.update("bb", Ok(parsed), &["bb"]);
+            let mut terminal = Terminal::new(TestBackend::new(80, 6)).expect("terminal");
+            terminal
+                .draw(|f| render_inbox_body(f, f.area(), &mut app))
+                .expect("render");
+            let buffer = terminal.backend().buffer();
+            let dots: Vec<Color> = buffer
+                .content()
+                .iter()
+                .filter(|cell| cell.symbol() == state_dot())
+                .map(|cell| cell.fg)
+                .collect();
+            assert_eq!(dots, [Color::Yellow, Color::Yellow]);
+
+            let bad =
+                r#"{"groups": [{"items": [{"key": "a", "title": "t", "color": "mauve-ish"}]}]}"#;
+            assert!(serde_json::from_str::<Listing>(bad).is_err());
         });
     }
 

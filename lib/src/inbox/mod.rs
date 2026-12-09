@@ -18,7 +18,7 @@
 //!                                              "at": 1796219557 } ],
 //!                              "picks": 3, "resolvable": true,
 //!                              "explainable": true,
-//!                              "done": false } ] } ] }
+//!                              "done": false, "color": "yellow" } ] } ] }
 //! ```
 //!
 //! A group may name its `section` (`{"name": "PRs", "icon": ""}`): the
@@ -36,7 +36,8 @@
 //! closed where it lives: `<command> act <key> resolve`. The first line an
 //! act prints is the status. An item that is `explainable` can be told in
 //! plain words: `<command> explain <key>` prints Markdown, shown in place of
-//! the item's page.
+//! the item's page. An item's `color` paints its dot in place of the
+//! colour hal would choose.
 
 mod hidden;
 mod plugin;
@@ -120,6 +121,10 @@ pub struct Item {
     /// listed, quieter.
     #[serde(default)]
     pub done: bool,
+    /// The dot's colour, when the source says it: a name, `0`–`255` or
+    /// `#rrggbb`, as `[theme.colors]` spells one.
+    #[serde(default)]
+    pub color: Option<crate::config::theme::ThemeColor>,
 }
 
 /// One word in an item's conversation.

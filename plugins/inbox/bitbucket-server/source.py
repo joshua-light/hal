@@ -11,8 +11,9 @@ What a thread's turn is lives in threads.py.
 The PRs section lists every open pull request you review, drafts left out,
 and those you approved left out until someone pushes after your approval.
 Its key is `review/<project>/<repo>/<number>@<head>`, so one you marked seen
-comes back with its next commit, and its page lists the pushes since your
-last word on it (pushes.py). The Comments section lists the threads whose
+comes back with its next commit; its dot is green when you approved it,
+yellow when you said it needs work and white before your word; and its
+page lists the pushes since your last word on it (pushes.py). The Comments section lists the threads whose
 turn is yours, a group per pull request; a thread's key is
 `<project>/<repo>/<number>/<root>@<newest>`.
 
@@ -47,6 +48,9 @@ PRS = {"name": "PRs", "icon": ""}
 COMMENTS = {"name": "Comments", "icon": ""}
 
 STATUS = {"APPROVED": "approved", "NEEDS_WORK": "needs work", "UNAPPROVED": "not reviewed"}
+# A pull request's dot, by my word on it: green only once I approved.
+COLOR = {"APPROVED": "green", "NEEDS_WORK": "yellow"}
+UNREVIEWED = "white"
 
 
 class Settings:
@@ -195,6 +199,7 @@ def review(raw, me, history, settings, files):
         "where": where,
         "who": author,
         "url": pr["url"],
+        "color": COLOR.get(status, UNREVIEWED),
         "body": review_page(raw, author, head, pushes.page(news, since, commits) if news else None),
     }, pr["repo"], (status != "UNAPPROVED", -raw["updatedDate"]))
 

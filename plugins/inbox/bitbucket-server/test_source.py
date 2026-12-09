@@ -258,7 +258,7 @@ class Pushes(unittest.TestCase):
 
         pr.push(("c2", "Second"))
         item = pr.item()
-        self.assertEqual(item["where"], "approved · 1 new commit")
+        self.assertEqual((item["where"], item["color"]), ("approved · 1 new commit", "green"))
         self.assertIn("### 1 push since your approval", item["body"])
         self.assertIn("- `c2` Second\n  - `src/0.py`", item["body"])
         self.assertIn("  - _and 2 more_", item["body"])
@@ -271,7 +271,7 @@ class Pushes(unittest.TestCase):
         pr.push(("c2", "Second"))
         pr.event("COMMENTED", ME, comment={"text": "#### Review by Opus\n\nOff by one."})
         item = pr.item(rules(REVIEW))
-        self.assertEqual(item["where"], "needs work · 1 new commit")
+        self.assertEqual((item["where"], item["color"]), ("needs work · 1 new commit", "yellow"))
         self.assertIn("since your review", item["body"])
         self.assertIn("Second", item["body"])
 
@@ -280,7 +280,7 @@ class Pushes(unittest.TestCase):
         pr.push(("c1", "First"))
         pr.push(("m1", "Merge main", 2), ("c2", "Second"), removed=3)
         item = pr.item()
-        self.assertEqual(item["where"], "not reviewed")
+        self.assertEqual((item["where"], item["color"]), ("not reviewed", "white"))
         self.assertIn("### Latest push", item["body"])
         self.assertIn("**Bob** rewrote the branch: 2 commits in place of 3", item["body"])
         self.assertIn("- `m1` Merge main _(merge)_\n- `c2` Second", item["body"])

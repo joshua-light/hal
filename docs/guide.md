@@ -186,7 +186,7 @@ JSON from `HAL_INBOX_SETTINGS`, and may keep files in the folder
                                              "at": 1796219557 } ],
                              "picks": 3, "resolvable": true,
                              "explainable": true,
-                             "done": false } ] } ] }
+                             "done": false, "color": "yellow" } ] } ] }
 ```
 
 A group may also name its `section`, as `{"name": "PRs", "icon": ""}`:
@@ -199,6 +199,9 @@ sessions share their folder's, with an empty line between projects.
 Only `key` and `title` are required. hal draws each group as a heading over
 its items, and colours an item blue while it has `picks`, gray when it is
 `done` (you did your part, as with an approved review) and green otherwise.
+An item that names its `color` (a name, `0`–`255` or `#rrggbb`, as in
+`[theme.colors]`) is drawn in that colour instead; one that is not a colour
+fails the source's listing.
 Beside the list, an item with `comments` is drawn as a thread: each comment
 under a bar in its writer's colour (yours, an agent's, a person's), the
 earlier ones dimmed, the page opened at the newest. An item without them
