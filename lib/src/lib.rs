@@ -26,6 +26,7 @@ pub mod models;
 pub mod ops;
 pub mod persist;
 pub mod platform;
+pub mod resource_stats;
 pub mod resources;
 pub mod respawn;
 pub mod send;

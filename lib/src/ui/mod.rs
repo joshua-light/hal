@@ -22,6 +22,7 @@ mod markdown;
 pub mod metrics;
 pub mod palette;
 pub mod popups;
+mod resources;
 pub mod sessions;
 mod split;
 mod status_bar;
@@ -73,6 +74,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         Tab::Sessions => sessions::render_sessions_body(frame, chunks[2], app),
         Tab::Agents => agents::render_agents_body(frame, chunks[2], app),
         Tab::Inbox => inbox::render_inbox_body(frame, chunks[2], app),
+        Tab::Resources => resources::render_resources_body(frame, chunks[2], app),
         Tab::Metrics => metrics::render_metrics_body(frame, chunks[2], app),
     }
     render_status_bar(frame, chunks[3], app);

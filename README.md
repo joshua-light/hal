@@ -35,6 +35,10 @@ function) to `hal-new` yourself: until you do, new sessions exit at once.
   words, `o` opens it.
   Shown once `[inbox.sources]` names a source: a plugin hal ships
   (`bitbucket-server`) or your own command.
+- **Resources**: what the [resource broker](docs/resource-management.md)
+  lends out: who holds each resource now, how busy it was over 24h, 7d or
+  30d, who waited, and which skill sits on it idle or never releases it.
+  Also each account's quota. Shown once `~/.hal/resources.toml` exists.
 - **Metrics**: tokens, cost, interrupted tools and context growth across
   every transcript on disk.
 

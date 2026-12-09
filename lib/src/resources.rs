@@ -32,10 +32,8 @@ struct Registry {
 /// `~/.hal/resources.toml`), keyed by name. Empty when the file is missing
 /// or does not parse.
 pub fn accounts() -> BTreeMap<String, Account> {
-    let path = std::env::var_os("HAL_RESOURCE_CONFIG")
-        .map(PathBuf::from)
-        .or_else(|| crate::platform::paths::hal_home().map(|h| h.join("resources.toml")));
-    path.and_then(|p| std::fs::read_to_string(p).ok())
+    config_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
         .and_then(|s| toml::from_str::<Registry>(&s).ok())
         .unwrap_or_default()
         .accounts
@@ -127,13 +125,25 @@ pub fn for_agent(id: &str) -> Option<Account> {
     accounts().remove(name)
 }
 
+/// The registry: `$HAL_RESOURCE_CONFIG`, else `~/.hal/resources.toml`.
+pub(crate) fn config_path() -> Option<PathBuf> {
+    std::env::var_os("HAL_RESOURCE_CONFIG")
+        .map(PathBuf::from)
+        .or_else(|| crate::platform::paths::hal_home().map(|h| h.join("resources.toml")))
+}
+
+/// The broker's state directory: `$HAL_RESOURCE_DIR`, else
+/// `~/.hal/resources`.
+pub(crate) fn state_dir() -> Option<PathBuf> {
+    std::env::var_os("HAL_RESOURCE_DIR")
+        .map(PathBuf::from)
+        .or_else(|| crate::platform::paths::hal_home().map(|h| h.join("resources")))
+}
+
 /// The broker's live workers, from its `state.json`. Stopped and blocked
 /// workers don't count. Empty when there is no broker.
 fn live_workers() -> Vec<serde_json::Value> {
-    let Some(directory) = std::env::var_os("HAL_RESOURCE_DIR")
-        .map(PathBuf::from)
-        .or_else(|| crate::platform::paths::hal_home().map(|h| h.join("resources")))
-    else {
+    let Some(directory) = state_dir() else {
         return Vec::new();
     };
     let Some(mut value) = std::fs::read_to_string(directory.join("state.json"))

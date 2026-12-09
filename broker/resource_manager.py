@@ -404,6 +404,7 @@ def state():
 
 def save(value):
     atomic_json(root() / 'state.json', value)
+    write_ledger(value)
     board = Path(os.environ.get('TASK_BOARD_DIR', Path.home() / '.hal/tasks'))
     by_task = {}
     for worker in value['workers'].values():
@@ -531,7 +532,9 @@ def grant(db, worker):
              if w['wants_at'] < worker['wants_at'] and set(w['wants']) & set(wants)]
     if ahead:
         return False
+    now = time.time()
     worker['holds'] = sorted(wants)
+    worker.update(held_since=now, waited=now - worker['wants_at'], hold_activity=activity_clock(worker, now))
     worker.pop('wants', None)
     worker.pop('wants_at', None)
     record(worker, 'claimed', resources=worker['holds'])
@@ -607,6 +610,10 @@ def claim_and_wait(cfg, args):
         session = current_session(db, args)
         if session is None:
             raise ValueError('this session is not a managed worker; claim as a guest by naming yourself: --as "<who you are>"')
+        if args.skill:
+            # The ledger credits the hold to this skill, so a step that sits on
+            # a resource can be found and rewritten.
+            session['skill'] = args.skill[:64]
         session = claim(cfg, db, session, args.names)
         answer = standing(cfg, db, session)
         save(db)
@@ -655,6 +662,128 @@ def resource_list(cfg, db):
                        queue=queue.get(name, []),
                        reach=cfg['hosts'][resource['host']].get('ssh'))
             for name, resource in cfg['resources'].items()}
+
+
+# ─── ledger ──────────────────────────────────────────────────────────────
+#
+# The state says who holds what now; the ledger says who held what before.
+# `holdings.json` is the last save's view of every hold and queued claim, and
+# each save compares the new state to it: a hold or a wait that is gone was
+# ended by this change, and becomes one line of `ledger.jsonl`. Diffing the
+# state rather than hooking every call site catches the ends nothing calls:
+# a guest whose process died, a worker whose session exited still holding.
+
+# A gap between tool calls longer than this, while holding, is a session
+# sitting on a resource: waiting for its user, or done and not releasing.
+IDLE_GAP = 120
+
+
+def activity_clock(session, now):
+    """How a hold measures its idle time. Only a worker has the tool hook, so
+    a guest's hold has no clock and its idle time is unknown."""
+    if 'task' not in session:
+        return None
+    return {'last': now, 'idle': 0.0, 'tools': 0, 'in_tool': False, 'ends_seen': False}
+
+
+def held_since(session):
+    """When the session's current hold began. A hold granted before the
+    ledger existed carries no `held_since`; its last `claimed` event does."""
+    if session.get('held_since'):
+        return session['held_since']
+    claimed = [e['at'] for e in session.get('events', []) if e['event'] == 'claimed']
+    return claimed[-1] if claimed else time.time()
+
+
+def holder_fields(session):
+    return {'session': session['id'], 'holder': holder_name(session),
+            'who': 'worker' if 'task' in session else 'guest',
+            'kind': session.get('kind'), 'role': session.get('role'), 'skill': session.get('skill')}
+
+
+def holdings(value):
+    """Every hold and every queued claim in `value`, as the ledger tracks them."""
+    holds, waits = {}, {}
+    for session in sessions(value):
+        fields = holder_fields(session)
+        for name in session.get('holds', []):
+            holds[name] = dict(fields, start=held_since(session), waited=session.get('waited', 0),
+                               activity=session.get('hold_activity'))
+        for name in session.get('wants', []):
+            waits[session['id'] + ' ' + name] = dict(fields, resource=name, start=session['wants_at'])
+    return {'holds': holds, 'waits': waits}
+
+
+def idle_seconds(activity, end):
+    """Idle time of a hold that ended at `end`, or None when it cannot be
+    told: a guest, or a provider whose hook never reported a tool's end, so a
+    long build would read as idle."""
+    if not activity or not activity.get('ends_seen'):
+        return None
+    tail = end - activity['last'] if not activity['in_tool'] else 0
+    return round(activity['idle'] + (tail if tail > IDLE_GAP else 0), 1)
+
+
+def ended_lines(previous, current, live, now):
+    lines = []
+    for name, hold in previous['holds'].items():
+        if current['holds'].get(name, {}).get('session') == hold['session']:
+            continue
+        fields = {k: hold[k] for k in ('holder', 'who', 'kind', 'role', 'skill')}
+        lines.append(dict(fields, type='hold', resource=name, start=round(hold['start'], 1), end=round(now, 1),
+                          waited=round(hold.get('waited') or 0, 1), ended='release' if hold['session'] in live else 'exit',
+                          idle=idle_seconds(hold.get('activity'), now),
+                          tools=(hold.get('activity') or {}).get('tools')))
+    for key, wait in previous['waits'].items():
+        if key in current['waits'] or current['holds'].get(wait['resource'], {}).get('session') == wait['session']:
+            continue  # Still queued, or granted: a granted wait is the hold's `waited`.
+        fields = {k: wait[k] for k in ('holder', 'who', 'kind', 'role', 'skill', 'resource')}
+        lines.append(dict(fields, type='wait', start=round(wait['start'], 1), end=round(now, 1),
+                          ended='withdrawn' if wait['session'] in live else 'exit'))
+    return lines
+
+
+def backfill(value):
+    """The holds that ended before the ledger existed, from the workers'
+    events. Guests kept no history, so theirs are lost."""
+    lines = []
+    for worker in value['workers'].values():
+        fields = {k: v for k, v in holder_fields(worker).items() if k != 'session'}
+        open_holds, queued_at = {}, None
+        for e in worker.get('events', []):
+            if e['event'] == 'queued':
+                queued_at = e['at']
+            elif e['event'] == 'claimed':
+                for name in e.get('resources', []):
+                    open_holds[name] = (e['at'], e['at'] - queued_at if queued_at else 0)
+                queued_at = None
+            elif e['event'] in ('released', 'stopped', 'process_exited'):
+                names = e.get('resources') if e['event'] == 'released' else list(open_holds)
+                for name in names:
+                    if name in open_holds:
+                        start, waited = open_holds.pop(name)
+                        lines.append(dict(fields, type='hold', resource=name, start=round(start, 1), end=round(e['at'], 1),
+                                          waited=round(waited, 1), idle=None, tools=None,
+                                          ended='release' if e['event'] == 'released' else 'exit'))
+    return sorted(lines, key=lambda line: line['end'])
+
+
+def write_ledger(value):
+    now = time.time()
+    current = holdings(value)
+    path = root() / 'holdings.json'
+    previous = read_json(path)
+    if previous is None:
+        # The snapshot is written even when empty: its absence is what
+        # tells the next save to backfill, and backfilling twice doubles.
+        lines = backfill(value)
+    else:
+        lines = ended_lines(previous, current, {s['id'] for s in sessions(value)}, now)
+    if lines:
+        with (root() / 'ledger.jsonl').open('a') as stream:
+            stream.write(''.join(json.dumps(line) + '\n' for line in lines))
+    if current != previous:
+        atomic_json(path, current)
 
 
 def current_worker(db, requested=None, require_owner=False):
@@ -797,9 +926,13 @@ RESOURCES = '''The hub lends these out, one session at a time:
 Claim what the work needs, and only that — a claim you don't need is a queue
 for someone who does:
 
-  hal resource claim <name>... [--wait SECONDS]   the complete set you need
+  hal resource claim <name>... [--wait SECONDS] [--skill NAME]
+                                                  the complete set you need
   hal resource release [<name>...]                as soon as you are done
   hal resource list                               who holds what, and the queue
+
+Pass --skill with the name of the skill whose step needs the resource, if one
+does: the hub reports how long each skill holds what it claims.
 
 `claim` prints what you now hold, or what you are waiting for and how many
 sessions asked before you; call it again to ask again. A claim is the whole
@@ -878,7 +1011,10 @@ def execution(worker, cfg):
     # Profile args preserve the user's permission choices, independently of model/effort.
     argv = [account.get('executable', account['provider']), *account.get('args', [])]
     gate = shlex.join([sys.executable, str(Path(__file__).resolve()), 'hook'])
-    hooks = {'PreToolUse': [{'matcher': '.*', 'hooks': [{'type': 'command', 'command': gate, 'timeout': 15}]}]}
+    entry = [{'matcher': '.*', 'hooks': [{'type': 'command', 'command': gate, 'timeout': 15}]}]
+    # The end of a tool call is what tells a running build from a session
+    # sitting idle on what it holds.
+    hooks = {'PreToolUse': entry, 'PostToolUse': entry}
     if account['provider'] == 'claude':
         window = profile.get('autocompact')
         pinned = [] if profile['model'] == DEFAULT_MODEL else ['--model', profile['model'], '--effort', profile['effort']]
@@ -891,16 +1027,17 @@ def execution(worker, cfg):
             argv += ['--session-id', worker['session_id'], prompt]
     else:
         # Inline TOML overrides apply only to this worker, leaving user hooks intact.
-        existing = []
+        existing = {}
         settings_path = account_home(account) / 'config.toml'
         if settings_path.is_file():
-            existing = tomllib.loads(settings_path.read_text()).get('hooks', {}).get('PreToolUse', [])
-        entry = toml_value(existing + hooks['PreToolUse'])
+            existing = tomllib.loads(settings_path.read_text()).get('hooks', {})
+        overrides = [arg for event, ours in hooks.items()
+                     for arg in ('-c', 'hooks.' + event + '=' + toml_value(existing.get(event, []) + ours))]
         # Inline, the transcript is tmux scrollback, so the wheel scrolls it; the
         # alternate screen keeps no history and Codex never asks for the mouse.
         argv += ['--no-alt-screen',
                  '-m', profile['model'], '-c', 'model_reasoning_effort=' + json.dumps(profile['effort']),
-                 '-c', 'features.hooks=true', '-c', 'hooks.PreToolUse=' + entry, prompt]
+                 '-c', 'features.hooks=true', *overrides, prompt]
     return argv, env
 
 
@@ -1134,17 +1271,43 @@ def supervise(cfg, usage):
             return list(db['workers'].values())
 
 
+def tool_activity(worker, ended, now):
+    """Advance the clock of what the worker holds: a gap between one tool's
+    end and the next tool's start longer than IDLE_GAP was idle."""
+    activity = worker.get('hold_activity')
+    if not worker.get('holds') or activity is None:
+        return
+    if ended:
+        activity.update(in_tool=False, ends_seen=True)
+    else:
+        gap = now - activity['last']
+        if not activity['in_tool'] and gap > IDLE_GAP:
+            activity['idle'] += gap
+        activity.update(in_tool=True, tools=activity['tools'] + 1)
+    activity['last'] = now
+
+
 def hook():
     """PreToolUse: remember where this session's transcript is, and say how
-    much of the account is left. Nothing here blocks a tool."""
+    much of the account is left. PostToolUse: only time what the session
+    holds. Nothing here blocks a tool."""
     event = json.load(sys.stdin)
     if not os.environ.get('HAL_RESOURCE_WORKER'):
+        return None
+    ended = event.get('hook_event_name') == 'PostToolUse'
+    if ended:
+        with lock():
+            db = state()
+            worker = current_worker(db, require_owner=True)
+            tool_activity(worker, True, time.time())
+            save(db)
         return None
     cfg = load_config()
     with lock():
         db = state()
         worker = current_worker(db, require_owner=True)
         worker['last_tool_at'] = time.time()
+        tool_activity(worker, False, worker['last_tool_at'])
         native_id = event.get('session_id')
         binding_changed = native_id and native_id != worker.get('provider_session_id')
         if native_id:
@@ -1179,6 +1342,7 @@ def parser():
     # long it is around to hold anything.
     claim_p.add_argument('--as', dest='name')
     claim_p.add_argument('--pid', type=int)
+    claim_p.add_argument('--skill')
     # A tool call has its own timeout, so a claim waits for a while and says
     # where it stands rather than blocking until it is granted.
     claim_p.add_argument('--wait', type=float, default=0)

@@ -417,6 +417,98 @@ PROJECT="keep-project"
         with self.assertRaises(ValueError):
             broker.policy(self.cfg, 'project', 'qa')
 
+    # ─── the ledger ──────────────────────────────────────────────────────
+
+    def ledger(self):
+        path = broker.root() / 'ledger.jsonl'
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def tool(self, worker, event, at):
+        payload = {'hook_event_name': event, 'session_id': 'native-1', 'tool_name': 'Bash', 'tool_input': {}}
+        with self.owner(worker), patch.object(broker, 'bind_board'), patch.object(broker.time, 'time', return_value=at), \
+                patch('sys.stdin', io.StringIO(json.dumps(payload))):
+            broker.hook()
+
+    def test_a_released_hold_is_one_ledger_line_with_its_wait(self):
+        first, second = self.start(task='tk-one'), self.start(task='tk-two')
+        self.claim(first, 'android')
+        self.claim(second, 'android')
+        self.release(first, 'android')
+        self.release(second, 'android')
+        lines = self.ledger()
+        self.assertEqual([(l['holder'], l['resource'], l['ended']) for l in lines],
+                         [('tk-one', 'android', 'release'), ('tk-two', 'android', 'release')])
+        self.assertEqual(lines[1]['kind'], 'project')
+        self.assertGreaterEqual(lines[1]['waited'], 0)
+        self.assertGreaterEqual(lines[1]['end'], lines[1]['start'])
+
+    def test_a_hold_its_session_never_released_ends_at_exit(self):
+        worker = self.start(task='tk-one')
+        self.claim(worker, 'android')
+        db = broker.state()
+        broker.stop(db['workers'][worker['id']], 'stopped by operator')
+        broker.save(db)
+        with patch.object(broker.time, 'time', return_value=time.time() + 10):
+            self.supervise()
+        self.assertEqual([(l['resource'], l['ended']) for l in self.ledger()], [('android', 'exit')])
+
+    def test_a_withdrawn_claim_is_a_wait_line(self):
+        first, second = self.start(task='tk-one'), self.start(task='tk-two')
+        self.claim(first, 'android')
+        self.claim(second, 'android')
+        self.release(second, 'android')
+        wait = self.ledger()[-1]
+        self.assertEqual((wait['type'], wait['holder'], wait['ended']), ('wait', 'tk-two', 'withdrawn'))
+
+    def test_a_guest_hold_is_credited_to_its_name_and_skill(self):
+        with self.alive(4242):
+            argv = ['claim', 'main-tps', '--pid', '4242', '--as', 'by hand', '--skill', 'tps-build']
+            broker.claim_and_wait(self.cfg, broker.parser().parse_args(argv))
+        with self.alive():
+            self.supervise()
+        line = self.ledger()[-1]
+        self.assertEqual((line['holder'], line['who'], line['skill'], line['ended']), ('by hand', 'guest', 'tps-build', 'exit'))
+        self.assertIsNone(line['idle'])
+
+    def test_idle_is_the_time_between_tools_not_inside_one(self):
+        worker = self.start(task='tk-one')
+        self.claim(worker, 'android')
+        start = broker.state()['workers'][worker['id']]['held_since']
+        # A ten-minute build is busy; the five minutes before the next tool are idle.
+        self.tool(worker, 'PreToolUse', start + 10)
+        self.tool(worker, 'PostToolUse', start + 610)
+        self.tool(worker, 'PreToolUse', start + 910)
+        self.tool(worker, 'PostToolUse', start + 915)
+        with self.owner(worker), patch.object(broker.time, 'time', return_value=start + 945):
+            with broker.lock():
+                db = broker.state()
+                broker.release(db, broker.current_worker(db, require_owner=True))
+                broker.save(db)
+        line = self.ledger()[-1]
+        self.assertEqual((line['idle'], line['tools']), (300, 2))
+
+    def test_idle_is_unknown_when_the_provider_never_reports_a_tool_end(self):
+        worker = self.start(task='tk-one')
+        self.claim(worker, 'android')
+        self.tool(worker, 'PreToolUse', time.time() + 600)
+        self.release(worker, 'android')
+        self.assertIsNone(self.ledger()[-1]['idle'])
+
+    def test_the_ledger_starts_from_the_workers_history(self):
+        worker = self.start(task='tk-one')
+        db = broker.state()
+        db['workers'][worker['id']]['events'] += [
+            {'event': 'queued', 'at': 100.0, 'resources': ['android']},
+            {'event': 'claimed', 'at': 160.0, 'resources': ['android']},
+            {'event': 'released', 'at': 400.0, 'resources': ['android']},
+            {'event': 'claimed', 'at': 500.0, 'resources': ['wh-tps']},
+            {'event': 'process_exited', 'at': 900.0}]
+        (broker.root() / 'holdings.json').unlink()
+        broker.save(db)
+        broker.save(db)  # Backfilled once, not once per save.
+        self.assertEqual([(l['resource'], l['start'], l['end'], l['waited'], l['ended']) for l in self.ledger()],
+                         [('android', 160.0, 400.0, 60.0, 'release'), ('wh-tps', 500.0, 900.0, 0, 'exit')])
+
     # ─── one worker per task ─────────────────────────────────────────────
 
     def test_concurrent_starts_share_one_worker(self):
@@ -496,8 +588,8 @@ PROJECT="keep-project"
         for word in ('checkpoint', 'inbox', 'qa'):
             self.assertNotIn(word, command[-1].lower())
         if command[0] == 'codex':
-            override = next(v for v in command if v.startswith('hooks.PreToolUse='))
-            tomllib.loads(override)
+            for event in ('PreToolUse', 'PostToolUse'):
+                tomllib.loads(next(v for v in command if v.startswith('hooks.' + event + '=')))
         else:
             profile = self.cfg['profiles'][worker['profile']]
             self.assertEqual(command[command.index('--model') + 1], profile['model'])

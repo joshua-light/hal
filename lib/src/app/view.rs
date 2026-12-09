@@ -67,6 +67,7 @@ pub enum Tab {
     Sessions,
     Agents,
     Inbox,
+    Resources,
     Metrics,
 }
 
@@ -77,6 +78,7 @@ impl Tab {
             Tab::Sessions => "Sessions",
             Tab::Agents => "Agents",
             Tab::Inbox => "Inbox",
+            Tab::Resources => "Resources",
             Tab::Metrics => "Metrics",
         }
     }
@@ -89,6 +91,7 @@ impl Tab {
             Tab::Sessions => "󰆍",
             Tab::Agents => "󱙺",
             Tab::Inbox => "󰇮",
+            Tab::Resources => "󰒋",
             Tab::Metrics => "󰄨",
         }
     }
@@ -100,6 +103,7 @@ pub const TABS: &[Tab] = &[
     Tab::Inbox,
     Tab::Sessions,
     Tab::Agents,
+    Tab::Resources,
     Tab::Metrics,
 ];
 
@@ -113,6 +117,8 @@ pub fn visible_tabs() -> Vec<Tab> {
             Tab::Agents => config::get().harness.show_tab && crate::harness::root_exists(),
             // Inbox shows once `[inbox.sources]` names a source.
             Tab::Inbox => !config::get().inbox.sources.is_empty(),
+            // Resources shows once the broker's registry exists.
+            Tab::Resources => crate::resources::config_path().is_some_and(|p| p.is_file()),
             _ => true,
         })
         .collect()
@@ -166,6 +172,9 @@ impl App {
         // instance (or a hand-edited state.json) show up. The reload and the
         // re-floated live columns can both rearrange rows, so the cursor
         // follows its task by id rather than staying on a stale (col, row).
+        if tab == Tab::Resources && self.current_tab != Tab::Resources {
+            self.resources.reload();
+        }
         if tab == Tab::Tasks && self.current_tab != Tab::Tasks {
             let keep = self.selected_board_task().map(|t| t.task_id.clone());
             self.tasks.reload();

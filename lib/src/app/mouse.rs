@@ -35,7 +35,7 @@ impl App {
         match self.current_tab {
             Tab::Sessions => self.sessions.layout == SessionsLayout::Split,
             Tab::Agents | Tab::Inbox => true,
-            Tab::Tasks | Tab::Metrics => false,
+            Tab::Tasks | Tab::Resources | Tab::Metrics => false,
         }
     }
 
@@ -210,6 +210,13 @@ impl App {
                 }
                 session.is_some()
             }
+            Tab::Resources => {
+                let card = render.resource_cards.at(x, y);
+                if let Some(index) = card {
+                    self.resources.selected = index;
+                }
+                card.is_some()
+            }
             Tab::Agents | Tab::Inbox | Tab::Metrics => false,
         }
     }
@@ -238,7 +245,7 @@ impl App {
                     self.inbox.select(index);
                 }
             }
-            Tab::Tasks | Tab::Metrics => {}
+            Tab::Tasks | Tab::Resources | Tab::Metrics => {}
         }
     }
 
@@ -249,7 +256,7 @@ impl App {
                 self.execute(Command::Harness(HarnessCommand::OpenDetail));
                 true
             }
-            Tab::Inbox | Tab::Tasks | Tab::Metrics => false,
+            Tab::Inbox | Tab::Tasks | Tab::Resources | Tab::Metrics => false,
         }
     }
 }

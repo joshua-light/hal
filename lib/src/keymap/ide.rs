@@ -158,6 +158,14 @@ pub(super) static MAPS: Keymaps = Keymaps {
         bind!(I::PageUp, [PGUP], "pgup/pgdn" => "scroll"),
         bind!(I::PageDown, [PGDN], join),
     ],
+    resources: &[
+        bind!(ResourcesKey::Left, [LEFT], "arrows" => "select"),
+        bind!(ResourcesKey::Down, [DOWN], join),
+        bind!(ResourcesKey::Up, [UP], join),
+        bind!(ResourcesKey::Right, [RIGHT], join),
+        bind!(ResourcesKey::Window, [ch('w')], "window"),
+        bind!(ResourcesKey::Refresh, [F5, ch('r')], "F5" => "refresh"),
+    ],
     metrics: &[
         bind!(MetricsKey::Open, [ENTER], "view transcript"),
         bind!(MetricsKey::Down, [DOWN], "↑/↓" => "select"),

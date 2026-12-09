@@ -72,6 +72,8 @@ pub struct RenderState {
     pub task_columns: Targets<usize>,
     /// Each card on the board, as `(column, row)` — the board's cursor.
     pub task_cards: Targets<(usize, usize)>,
+    /// Each Resources card, by its index in the report.
+    pub resource_cards: Targets<usize>,
     /// Each session's row or card in the List and Cards layouts, as
     /// `(group, index)`.
     pub sessions: Targets<(usize, usize)>,
@@ -151,6 +153,7 @@ impl Default for RenderState {
             tabs: Targets::default(),
             task_columns: Targets::default(),
             task_cards: Targets::default(),
+            resource_cards: Targets::default(),
             sessions: Targets::default(),
             task_fields: Targets::default(),
         }

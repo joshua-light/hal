@@ -67,6 +67,8 @@ the TUI see each other's changes.
 - `harness/`: persistent agents: spec, triggers, supervisor, one tick,
   state and notes.
 - `metrics/`: cost and token analysis over every transcript.
+- `resource_stats`: the Resources tab's report, from the broker's hold
+  ledger. Pure over a `Snapshot`.
 - `inbox/`: the Inbox's sources: the listing they print, the command that
   runs them, and the keys you hid.
 - `spawn/`: builds an agent's command line and starts it in a detached

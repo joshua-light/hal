@@ -30,6 +30,7 @@ mod inbox;
 mod metrics;
 mod pane;
 mod pickers;
+mod resources;
 mod sessions;
 mod settings;
 mod tasks;
@@ -118,6 +119,7 @@ fn is_stray_vim_key(app: &App, key: &KeyEvent) -> bool {
 /// handler.
 fn handle_view_key(app: &mut App, key: KeyEvent, scan_tx: &mpsc::Sender<ScanMsg>) {
     let on_metrics = app.view == View::Grid && app.current_tab == Tab::Metrics;
+    let on_resources = app.view == View::Grid && app.current_tab == Tab::Resources;
     if tasks::handle(app, key) {
         return;
     }
@@ -125,6 +127,7 @@ fn handle_view_key(app: &mut App, key: KeyEvent, scan_tx: &mpsc::Sender<ScanMsg>
     // each view's own arm order.
     match app.view {
         View::Grid if on_metrics => metrics::handle(app, key, scan_tx),
+        View::Grid if on_resources => resources::handle(app, key),
         View::TmuxPane | View::Dock => pane::handle(app, key),
         View::ConfirmClose => sessions::handle_confirm_close(app, key),
         View::FolderPicker => folder_picker::handle(app, key),
@@ -178,6 +181,7 @@ mod tests {
             ("keys/pickers.rs", include_str!("pickers.rs")),
             ("keys/sessions.rs", include_str!("sessions.rs")),
             ("keys/settings.rs", include_str!("settings.rs")),
+            ("keys/resources.rs", include_str!("resources.rs")),
             ("keys/tasks.rs", include_str!("tasks.rs")),
             (
                 "event_loop/input.rs",
@@ -211,6 +215,6 @@ mod tests {
     fn the_check_covers_every_handler_file() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/keys");
         let count = std::fs::read_dir(dir).unwrap().count();
-        assert_eq!(count, 10, "add the new file to no_handler_names_a_key");
+        assert_eq!(count, 11, "add the new file to no_handler_names_a_key");
     }
 }

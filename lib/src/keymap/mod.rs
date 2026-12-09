@@ -440,6 +440,17 @@ pub enum EditorKey {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourcesKey {
+    Left,
+    Right,
+    Up,
+    Down,
+    /// Step the report through 24h, 7d and 30d.
+    Window,
+    Refresh,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetricsKey {
     Down,
     Up,
@@ -553,6 +564,7 @@ pub struct Keymaps {
     pub agents: Keymap<HarnessCommand>,
     pub agent_page: Keymap<HarnessCommand>,
     pub inbox: Keymap<InboxCommand>,
+    pub resources: Keymap<ResourcesKey>,
     pub metrics: Keymap<MetricsKey>,
     pub settings: Keymap<SettingsKey>,
     pub popup: Keymap<ScrollKey>,
@@ -576,7 +588,7 @@ pub fn keys_for<A: Copy + PartialEq>(map: Keymap<A>, action: A) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) const PLACES: [&str; 20] = [
+pub(crate) const PLACES: [&str; 21] = [
     "global",
     "sessions",
     "board",
@@ -584,6 +596,7 @@ pub(crate) const PLACES: [&str; 20] = [
     "agents",
     "agent_page",
     "inbox",
+    "resources",
     "metrics",
     "settings",
     "popup",
@@ -621,6 +634,7 @@ mod tests {
                 names_of(m.agents),
                 names_of(m.agent_page),
                 names_of(m.inbox),
+                names_of(m.resources),
                 names_of(m.metrics),
                 names_of(m.settings),
                 names_of(m.popup),
@@ -747,6 +761,7 @@ mod tests {
                 ("board", with_global(keys_of(m.board))),
                 ("agents", with_global(keys_of(m.agents))),
                 ("inbox", with_global(keys_of(m.inbox))),
+                ("resources", with_global(keys_of(m.resources))),
                 ("metrics", with_global(keys_of(m.metrics))),
                 ("settings", keys_of(m.settings)),
                 ("task info", keys_of(m.task_info)),

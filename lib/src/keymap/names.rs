@@ -171,6 +171,19 @@ impl Action for TaskInfoKey {
     }
 }
 
+impl Action for ResourcesKey {
+    fn name(self) -> &'static str {
+        match self {
+            ResourcesKey::Left => "left",
+            ResourcesKey::Right => "right",
+            ResourcesKey::Up => "up",
+            ResourcesKey::Down => "down",
+            ResourcesKey::Window => "window",
+            ResourcesKey::Refresh => "refresh",
+        }
+    }
+}
+
 impl Action for MetricsKey {
     fn name(self) -> &'static str {
         match self {

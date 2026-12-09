@@ -114,6 +114,7 @@ pub(super) fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
                 Tab::Tasks => keymap::hints(maps.board),
                 Tab::Sessions => keymap::hints(maps.sessions),
                 Tab::Metrics => keymap::hints(maps.metrics),
+                Tab::Resources => keymap::hints(maps.resources),
                 Tab::Agents => agents::hints(app),
                 Tab::Inbox => keymap::hints(maps.inbox),
             }),
