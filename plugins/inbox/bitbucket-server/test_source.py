@@ -141,6 +141,21 @@ class AsReviewer(unittest.TestCase):
         pr.say(BOB, "Note to self.")
         self.assertFalse(self.waits(pr))
 
+    def test_a_thread_that_calls_me_by_name_waits_until_i_answer(self):
+        pr = Pr()
+        root = pr.say(BOB, '@"me" I moved the rules to the README.')
+        self.assertTrue(self.waits(pr))
+        pr.say(ME, "Thanks.", under=root)
+        self.assertFalse(self.waits(pr))
+
+        pr = Pr()
+        pr.say(BOB, "@me look here.")
+        self.assertTrue(self.waits(pr))
+
+        pr = Pr()
+        pr.say(BOB, '@"meg" and @mean, look here.')
+        self.assertFalse(self.waits(pr))
+
     def test_an_answer_to_my_automated_finding_is_mine_but_the_authors_fixer_report_is_not(self):
         pr = Pr()
         root = pr.say(ME, "#### Review by Opus\n\n**[Minor]** (confidence: 80)\n\nOff by one.")

@@ -25,8 +25,8 @@ Whose turn a thread is:
   yours is meant for the fixer when the thread is yours or the fixer spoke
   in it.
 - On a pull request you review, an open thread is yours when you spoke in
-  it and someone else has the newest word, unless that word is a finding or
-  a fixer's report.
+  it, or someone called you in it by name (`@"you"`), and someone else has
+  the newest word, unless that word is a finding or a fixer's report.
 
 Words in `strip` (a byline a tool signs every comment with) are left out
 wherever a comment is shown. A reply that opens with one of the `fixed` words ("Fixed in abc…") reports a
@@ -194,6 +194,12 @@ def yours(comment, me):
     return comment["author"] == me and comment["role"] is None
 
 
+def calls(comment, me):
+    """Whether the comment calls you by name: `@"me"`, or `@me` when the
+    name needs no quotes."""
+    return re.search(r'@(?:"{0}"|{0}(?![\w.-]))'.format(re.escape(me)), comment["text"]) is not None
+
+
 def asks(comment):
     """Whether the comment is a fixer's question with no option picked yet."""
     return comment["role"] == "fixer" and options(comment["text"]) > 0 and not comment["picked"]
@@ -223,7 +229,7 @@ def turn_on_my_own(thread, me, rules):
 def turn_as_reviewer(thread, me, rules):
     """Whether an open thread on a pull request I review waits on me."""
     newest = thread["comments"][-1]
-    if newest["author"] == me or not any(c["author"] == me for c in thread["comments"]):
+    if newest["author"] == me or not any(c["author"] == me or calls(c, me) for c in thread["comments"]):
         return False
     if newest["role"] == "reviewer" or rules.reports_a_fix(newest):
         return False
