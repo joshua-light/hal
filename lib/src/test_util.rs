@@ -8,13 +8,15 @@ pub static HOME_TEST_LOCK: Mutex<()> = Mutex::new(());
 /// `$HOME` alone is not enough: each of these overrides it somewhere, so
 /// a test that leaves one standing reads the real machine and passes or
 /// fails by where it was run. `CLAUDE_CONFIG_DIR` relocates the whole
-/// Claude layout (`--claude-config-dir` sessions export it). The
+/// Claude layout (`--claude-config-dir` sessions export it). `XDG_DATA_HOME`
+/// moves the data dir harness sessions live in. The
 /// `HAL_RESOURCE_*` pair is exported into every session the hub
 /// starts, which is exactly where the suite is run — leaving them set
 /// made `resources::accounts()` find the real registry inside a temp home.
 #[cfg(unix)]
-const REDIRECTED: [&str; 5] = [
+const REDIRECTED: [&str; 6] = [
     "HOME",
+    "XDG_DATA_HOME",
     "CODEX_HOME",
     "CLAUDE_CONFIG_DIR",
     "HAL_RESOURCE_CONFIG",

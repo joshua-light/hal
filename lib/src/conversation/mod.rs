@@ -14,6 +14,7 @@
 //! items would clash with the flat Claude API:
 //! - [`pi`] — Pi transcript parsing.
 //! - [`codex`] — Codex rollout parsing.
+//! - [`harness`] — the `harness` CLI's session documents.
 //! - [`tool_count`] — incremental tool-use counts across every dialect.
 //! - `classify` — the session-state machine every dialect adapts to.
 
@@ -24,6 +25,7 @@ use serde_json::Value;
 mod cache;
 pub(crate) mod classify;
 pub mod codex;
+pub mod harness;
 mod io;
 mod messages;
 pub mod pi;
@@ -56,6 +58,23 @@ pub use state::{
     extract_context_tokens, extract_current_tool, extract_state, is_currently_thinking, CurrentTool,
 };
 
+/// The newest entries of `kind`'s transcript at `path`: about `max_bytes` of
+/// its tail. A harness session is one document, so it comes whole.
+pub(crate) fn read_tail_for(kind: AgentKind, path: &std::path::Path, max_bytes: u64) -> Vec<Value> {
+    match kind {
+        AgentKind::Harness => harness::read(path),
+        AgentKind::Claude | AgentKind::Pi | AgentKind::Codex => read_jsonl_tail(path, max_bytes),
+    }
+}
+
+/// Every entry of `kind`'s transcript at `path`.
+pub(crate) fn read_all_for(kind: AgentKind, path: &std::path::Path) -> Vec<Value> {
+    match kind {
+        AgentKind::Harness => harness::read(path),
+        AgentKind::Claude | AgentKind::Pi | AgentKind::Codex => read_jsonl_all(path),
+    }
+}
+
 /// [`extract_messages`] in `kind`'s transcript dialect.
 pub(crate) fn extract_messages_for(
     kind: AgentKind,
@@ -66,6 +85,7 @@ pub(crate) fn extract_messages_for(
         AgentKind::Claude => extract_messages(entries, count),
         AgentKind::Pi => pi::extract_messages(entries, count),
         AgentKind::Codex => codex::extract_messages(entries, count),
+        AgentKind::Harness => harness::extract_messages(entries, count),
     }
 }
 
@@ -78,6 +98,7 @@ pub(crate) fn extract_last_assistant_message_for(
         AgentKind::Claude => extract_last_assistant_message(entries),
         AgentKind::Pi => pi::extract_last_assistant_message(entries),
         AgentKind::Codex => codex::extract_last_assistant_message(entries),
+        AgentKind::Harness => harness::extract_last_assistant_message(entries),
     }
 }
 
@@ -87,5 +108,6 @@ pub(crate) fn extract_token_totals_for(kind: AgentKind, entries: &[Value]) -> (u
         AgentKind::Claude => extract_token_totals(entries),
         AgentKind::Pi => pi::extract_token_totals(entries),
         AgentKind::Codex => codex::extract_token_totals(entries),
+        AgentKind::Harness => harness::extract_token_totals(entries),
     }
 }

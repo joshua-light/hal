@@ -109,6 +109,9 @@ pub fn is_agent_process(kind: AgentKind, pid: u32) -> bool {
             let cmd = command_line(pid).to_ascii_lowercase();
             codex_is_interactive(&cmd)
         }
+        // Only a pid a harness status file names is ever asked about, so the
+        // name alone tells a live harness from a pid the system reused.
+        AgentKind::Harness => Process::name(pid) == "harness",
     }
 }
 

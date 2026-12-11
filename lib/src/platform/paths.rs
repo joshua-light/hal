@@ -127,6 +127,22 @@ pub fn codex_sessions_dir() -> Option<PathBuf> {
     codex_home().map(|h| h.join("sessions"))
 }
 
+/// The `harness` CLI's data directory (`~/.local/share/harness` on Linux):
+/// the platform data dir, which is where harness itself looks.
+pub fn harness_home() -> Option<PathBuf> {
+    dirs::data_dir().map(|d| d.join("harness"))
+}
+
+/// One `<session id>.json` per saved harness session.
+pub fn harness_sessions_dir() -> Option<PathBuf> {
+    harness_home().map(|h| h.join("sessions"))
+}
+
+/// One `<pid>.json` status file per running harness.
+pub fn harness_live_dir() -> Option<PathBuf> {
+    harness_home().map(|h| h.join("live"))
+}
+
 pub fn pi_bridge_file() -> Option<PathBuf> {
     hal_home().map(|h| h.join("pi-bridge.ts"))
 }

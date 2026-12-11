@@ -232,10 +232,11 @@ impl App {
                 }
             }
             let resume = match session.kind {
-                // Claude and Codex both resume by session id (`codex resume
-                // <uuid>`); Pi resumes by transcript file path. A closed
-                // terminal has nothing to resume.
-                SessionKind::Agent(AgentKind::Claude | AgentKind::Codex) => {
+                // Claude, Codex and harness resume by session id (`codex
+                // resume <uuid>`, `harness --resume <uuid>`); Pi resumes by
+                // transcript file path. A closed terminal has nothing to
+                // resume.
+                SessionKind::Agent(AgentKind::Claude | AgentKind::Codex | AgentKind::Harness) => {
                     Some(spawn::SessionTarget::Resume(session.session_id.clone()))
                 }
                 SessionKind::Agent(AgentKind::Pi) => session

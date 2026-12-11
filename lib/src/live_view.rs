@@ -29,7 +29,7 @@ impl LiveView {
     pub fn new(jsonl_path: PathBuf, agent_kind: AgentKind) -> Self {
         let file_len = std::fs::metadata(&jsonl_path).map(|m| m.len()).unwrap_or(0);
 
-        let entries = conversation::read_jsonl_tail(&jsonl_path, 128 * 1024);
+        let entries = conversation::read_tail_for(agent_kind, &jsonl_path, 128 * 1024);
         let messages = conversation::extract_messages_for(agent_kind, &entries, 100);
 
         Self {
@@ -49,7 +49,7 @@ impl LiveView {
 
     pub fn review(jsonl_path: PathBuf, agent_kind: AgentKind, highlight_ts: Option<u64>) -> Self {
         let file_len = std::fs::metadata(&jsonl_path).map(|m| m.len()).unwrap_or(0);
-        let entries = conversation::read_jsonl_all(&jsonl_path);
+        let entries = conversation::read_all_for(agent_kind, &jsonl_path);
         let messages = conversation::extract_messages_for(agent_kind, &entries, usize::MAX);
         let highlight_msg_idx = highlight_ts.and_then(|ts| {
             messages
@@ -100,7 +100,7 @@ impl LiveView {
         }
         self.file_len = new_len;
 
-        let entries = conversation::read_jsonl_tail(&self.path, 128 * 1024);
+        let entries = conversation::read_tail_for(self.agent_kind, &self.path, 128 * 1024);
         let messages = conversation::extract_messages_for(self.agent_kind, &entries, 100);
 
         // The file grew (checked above), so adopt the re-parse unconditionally.

@@ -71,5 +71,9 @@ pub(super) fn discover_session_files() -> Vec<(PathBuf, bool, AgentKind)> {
         }
     }
 
+    for (p, _) in crate::sessions::harness::session_files() {
+        out.push((p, false, AgentKind::Harness));
+    }
+
     out
 }

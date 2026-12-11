@@ -327,8 +327,11 @@ impl App {
             return vec![Effect::FocusWindow { pid, cwd }];
         }
         let resume = match choice.agent_kind {
-            // Claude and Codex resume by session id; Pi by transcript path.
-            crate::agent::AgentKind::Claude | crate::agent::AgentKind::Codex => {
+            // Claude, Codex and harness resume by session id; Pi by
+            // transcript path.
+            crate::agent::AgentKind::Claude
+            | crate::agent::AgentKind::Codex
+            | crate::agent::AgentKind::Harness => {
                 crate::spawn::SessionTarget::Resume(choice.session_id.clone())
             }
             crate::agent::AgentKind::Pi => {

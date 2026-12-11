@@ -17,6 +17,7 @@ use crate::conversation;
 use crate::resources;
 use crate::sessions::codex;
 use crate::sessions::common::project_name;
+use crate::sessions::harness;
 use crate::sessions::pi;
 use crate::sessions::scanner;
 use crate::title;
@@ -58,6 +59,9 @@ pub fn scan() -> Vec<IndexedSession> {
     }
     if enabled.contains(&AgentKind::Codex) {
         out.extend(scan_codex(&titles, &accounts));
+    }
+    if enabled.contains(&AgentKind::Harness) {
+        out.extend(scan_harness(&titles));
     }
     out.sort_by(|a, b| {
         b.mtime_ms
@@ -212,6 +216,32 @@ fn scan_codex(titles: &HashMap<String, String>, accounts: &Accounts) -> Vec<Inde
             cwd,
             mtime_ms: mtime_ms(&path).unwrap_or(0),
             first_message: conversation::codex::extract_first_user_message(&head),
+            jsonl_path: path,
+        });
+    }
+    out
+}
+
+/// Every saved harness session. Each file is parsed whole: a session is one
+/// JSON document, with no head to read alone.
+fn scan_harness(titles: &HashMap<String, String>) -> Vec<IndexedSession> {
+    let Some(agent_id) = agent_id_for(AgentKind::Harness) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (path, _) in harness::session_files() {
+        let Some(saved) = conversation::harness::read_digest(&path) else {
+            continue;
+        };
+        out.push(IndexedSession {
+            agent_id: agent_id.clone(),
+            agent_kind: AgentKind::Harness,
+            title: titles.get(&saved.session_id).cloned(),
+            session_id: saved.session_id,
+            project_name: project_name(&saved.cwd),
+            cwd: saved.cwd,
+            mtime_ms: mtime_ms(&path).unwrap_or(0),
+            first_message: saved.first_user_message,
             jsonl_path: path,
         });
     }

@@ -6,7 +6,7 @@ use crate::config;
 use crate::conversation;
 use crate::models::{SessionDetail, SessionInfo, SessionKind, SessionState};
 use crate::platform::process::{Process, ProcessInfo};
-use crate::sessions::{claude, codex, pi, terminal};
+use crate::sessions::{claude, codex, harness, pi, terminal};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -59,6 +59,14 @@ pub fn scan_sessions() -> Vec<SessionInfo> {
             .collect();
         sessions.extend(codex::scan(&codex_agents, &titles));
     }
+    if enabled.contains(&AgentKind::Harness) {
+        let harness_agents: Vec<_> = config::get()
+            .resolved_agents()
+            .into_values()
+            .filter(|a| a.kind == AgentKind::Harness)
+            .collect();
+        sessions.extend(harness::scan(&harness_agents, &titles));
+    }
     sessions.extend(terminal::scan(&titles));
 
     // The tool-use count cache is shared by every backend, so evict it here,
@@ -70,6 +78,7 @@ pub fn scan_sessions() -> Vec<SessionInfo> {
         .filter_map(|s| s.jsonl_path.clone())
         .collect();
     crate::conversation::tool_count::retain_cached(&live_paths);
+    harness::retain_cached(&live_paths);
 
     crate::resources::label_sessions(&mut sessions);
     crate::resources::name_worker_sessions(&mut sessions);
@@ -78,9 +87,9 @@ pub fn scan_sessions() -> Vec<SessionInfo> {
 }
 
 /// True if `pid` is still a live process of `kind`. The liveness rule is
-/// per-backend: Claude's `is_pid_alive` also demands a real parent, but Pi and
-/// Codex children legitimately reparent to init, so they need only "alive and
-/// still that agent's process". A terminal's pid is its pane's shell, which
+/// per-backend: Claude's `is_pid_alive` also demands a real parent, but Pi,
+/// Codex and harness children legitimately reparent to init, so they need
+/// only "alive and still that agent's process". A terminal's pid is its pane's shell, which
 /// is any process at all.
 fn session_pid_alive(kind: SessionKind, pid: u32) -> bool {
     if pid == 0 {
@@ -88,7 +97,7 @@ fn session_pid_alive(kind: SessionKind, pid: u32) -> bool {
     }
     match kind {
         SessionKind::Agent(AgentKind::Claude) => claude::is_pid_alive(pid),
-        SessionKind::Agent(kind @ (AgentKind::Pi | AgentKind::Codex)) => {
+        SessionKind::Agent(kind @ (AgentKind::Pi | AgentKind::Codex | AgentKind::Harness)) => {
             crate::platform::process::is_agent_process(kind, pid)
         }
         SessionKind::Terminal => Process::is_alive(pid),
@@ -115,8 +124,8 @@ pub fn refresh_process_liveness(sessions: &mut [SessionInfo]) -> bool {
 pub fn load_detail(session_id: &str, sessions: &[SessionInfo]) -> Option<SessionDetail> {
     let info = sessions.iter().find(|s| s.session_id == session_id)?;
     let jsonl_path = info.jsonl_path.as_ref()?;
-    let entries = conversation::read_jsonl_tail(jsonl_path, 65536);
     let agent_kind = info.agent_kind()?;
+    let entries = conversation::read_tail_for(agent_kind, jsonl_path, 65536);
     let recent_messages = conversation::extract_messages_for(agent_kind, &entries, 15);
     let (total_input_tokens, total_output_tokens) =
         conversation::extract_token_totals_for(agent_kind, &entries);

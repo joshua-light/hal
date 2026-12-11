@@ -95,6 +95,7 @@ impl Account {
             AgentKind::Claude => "claude",
             AgentKind::Codex => "codex",
             AgentKind::Pi => "pi",
+            AgentKind::Harness => "harness",
         });
         let command = std::iter::once(exe)
             .chain(self.args.iter().map(String::as_str))

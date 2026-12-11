@@ -4,15 +4,19 @@
 //! - `claude`: Claude Code JSONL, deduped per API request.
 //! - `codex`: Codex rollouts, folded into one call from the final usage total.
 //! - `pi`: Pi session JSONL, one call per assistant message.
+//! - `harness`: harness session documents, folded into one call from the
+//!   session's own totals.
 
 mod claude;
 mod codex;
+mod harness;
 mod pi;
 
 use super::cost::Tokens;
 use crate::agent::AgentKind;
 use claude::parse_claude_session_file;
 use codex::parse_codex_session_file;
+use harness::parse_harness_session_file;
 use pi::parse_pi_session_file;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -74,6 +78,7 @@ pub(super) fn parse_session_file(
         AgentKind::Claude => parse_claude_session_file(path, is_subagent),
         AgentKind::Pi => parse_pi_session_file(path),
         AgentKind::Codex => parse_codex_session_file(path),
+        AgentKind::Harness => parse_harness_session_file(path),
     }
 }
 

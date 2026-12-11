@@ -14,7 +14,8 @@ pub fn spawn_fs_watcher(tx: mpsc::Sender<()>) {
     let pi = paths::pi_home();
     let codex = paths::codex_home();
     let hal = paths::hal_home();
-    if claude.is_none() && pi.is_none() && codex.is_none() && hal.is_none() {
+    let harness = paths::harness_home();
+    if claude.is_none() && pi.is_none() && codex.is_none() && hal.is_none() && harness.is_none() {
         warn!("fs watcher: no agent homes resolvable, skipping");
         return;
     }
@@ -44,6 +45,11 @@ pub fn spawn_fs_watcher(tx: mpsc::Sender<()>) {
         }
         if let Some(hal) = hal {
             targets.push((hal.join("pi-heartbeats"), RecursiveMode::Recursive));
+        }
+        // The whole home, not `live/` and `sessions/`: harness creates each
+        // on first use, and a directory missing now could never be watched.
+        if let Some(harness) = harness.filter(|h| h.is_dir()) {
+            targets.push((harness, RecursiveMode::Recursive));
         }
 
         for account in crate::resources::accounts().values() {

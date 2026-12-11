@@ -65,6 +65,10 @@ pub(super) fn build_agent_command(
                 cmd.push_str(" -c ");
                 cmd.push_str(&shell_quote(&format!("model_reasoning_effort={effort:?}")));
             }
+            AgentKind::Harness => {
+                cmd.push_str(" --effort ");
+                cmd.push_str(&shell_quote(effort));
+            }
             AgentKind::Pi => {}
         }
     }
@@ -200,6 +204,38 @@ pub(super) fn build_agent_command(
                 cmd.push_str(&shell_quote(prompt));
             }
         }
+        AgentKind::Harness => {
+            // A resumed session keeps its own model unless `--model` names one.
+            if let Some(model) = model {
+                cmd.push_str(" --model ");
+                cmd.push_str(&shell_quote(model));
+            }
+            match target {
+                Some(SessionTarget::Resume(sid)) => {
+                    cmd.push_str(" --resume ");
+                    cmd.push_str(&shell_quote(&sid));
+                }
+                Some(SessionTarget::ResumeFile(path)) => {
+                    return Err(io::Error::other(format!(
+                        "harness backend resumes by session id, not file: {}",
+                        path.display()
+                    )));
+                }
+                Some(SessionTarget::Fresh(sid)) => {
+                    return Err(io::Error::other(format!(
+                        "harness backend cannot start under a chosen session id: {}",
+                        sid
+                    )));
+                }
+                None => {}
+            }
+            // Its only prompt flag, `-p`, runs one turn and exits.
+            if initial_prompt.is_some() {
+                return Err(io::Error::other(
+                    "harness backend takes no opening prompt on its command line",
+                ));
+            }
+        }
     }
 
     if let Some(account) = account {
@@ -269,7 +305,7 @@ fn account_env_prefix(unset: &[String], set: &[(String, String)], cmd: &str) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::{account_env_prefix, build_agent_command, prefix_env, shell_quote};
+    use super::{account_env_prefix, build_agent_command, prefix_env, shell_quote, SessionTarget};
     use crate::agent::{AgentConfig, AgentKind};
 
     /// The account wrapper is plain POSIX statements the interactive shell
@@ -295,6 +331,44 @@ mod tests {
             "export K='v w'; hal-new"
         );
         assert_eq!(account_env_prefix(&[], &[], "hal-new"), "hal-new");
+    }
+
+    fn harness_agent() -> AgentConfig {
+        AgentConfig {
+            id: "harness".into(),
+            kind: AgentKind::Harness,
+            command: "harness".into(),
+            use_bridge: false,
+            models: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn harness_command_carries_model_and_resume_flags() {
+        let build = |target, model| {
+            build_agent_command(&harness_agent(), "hal-1-2", target, None, model, false)
+        };
+        assert_eq!(build(None, None).unwrap(), "harness");
+        assert_eq!(
+            build(None, Some("gpt-6.1-sol")).unwrap(),
+            "harness --model 'gpt-6.1-sol'"
+        );
+        assert_eq!(
+            build(Some(SessionTarget::Resume("abc-1".into())), None).unwrap(),
+            "harness --resume 'abc-1'"
+        );
+    }
+
+    // Harness reads a prompt only for a one-shot `-p` run. Refusing beats
+    // starting a session that silently drops what it was opened to do.
+    #[test]
+    fn harness_command_refuses_what_the_cli_cannot_take() {
+        let agent = harness_agent();
+        let fresh = Some(SessionTarget::Fresh("abc-1".into()));
+        assert!(build_agent_command(&agent, "hal-1-2", fresh, None, None, false).is_err());
+        let file = Some(SessionTarget::ResumeFile("/x/abc-1.json".into()));
+        assert!(build_agent_command(&agent, "hal-1-2", file, None, None, false).is_err());
+        assert!(build_agent_command(&agent, "hal-1-2", None, Some("hi"), None, false).is_err());
     }
 
     #[test]

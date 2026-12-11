@@ -18,11 +18,13 @@ pub(super) fn handle(app: &mut App, key: KeyEvent, scan_tx: &mpsc::Sender<ScanMs
         }
         MetricsKey::Open => {
             if let Some(row) = app.selected_metrics_session().cloned() {
-                let agent_kind = if platform::paths::pi_sessions_dir()
-                    .as_ref()
-                    .is_some_and(|dir| row.jsonl_path.starts_with(dir))
-                {
+                let under = |dir: Option<std::path::PathBuf>| {
+                    dir.is_some_and(|dir| row.jsonl_path.starts_with(dir))
+                };
+                let agent_kind = if under(platform::paths::pi_sessions_dir()) {
                     hal_lib::agent::AgentKind::Pi
+                } else if under(platform::paths::harness_sessions_dir()) {
+                    hal_lib::agent::AgentKind::Harness
                 } else {
                     hal_lib::agent::AgentKind::Claude
                 };

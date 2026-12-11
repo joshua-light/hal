@@ -52,12 +52,14 @@ the TUI see each other's changes.
   tabs; `render_state` the layout the renderer writes back.
 - `ui/`: rendering. `render` in `mod.rs` is the entry; one module per tab,
   `popups/` for overlays, `status_bar` for the key hints.
-- `sessions/`: read-only discovery of Claude, Pi and Codex sessions.
+- `sessions/`: read-only discovery of Claude, Pi, Codex and `harness` CLI
+  sessions.
   `scanner` merges them into `SessionInfo`s; `index` is the archive the
   session finder searches.
 - `conversation/`: transcript parsing. `classify` is the one session-state
   machine; each dialect (Claude, `pi/`, `codex/`) adapts to it through
-  `TranscriptDialect`.
+  `TranscriptDialect`. The `harness` CLI's dialect reads a whole-document
+  session file, and its state comes from the process's status file instead.
 - `tasks/`: the board. `store` owns each card's `state.json` and its lock;
   `status` holds the legal moves (`validate_status_transition`);
   `PersonalBoard` is the in-memory board.
@@ -111,7 +113,7 @@ cover the runtime.
 | Accounts, resources | `~/.hal/resources.toml`; broker state in `~/.hal/resources/` | broker, `resources` |
 | Pi heartbeats | `~/.hal/pi-heartbeats/<tmux>.json` | `sessions::pi_bridge` |
 | Titles, logs | the cache dir: `session-titles.json`, `hal_*.log` | `title`, `logging` |
-| Agent transcripts | `~/.claude/`, `~/.pi/agent/sessions/`, `~/.codex/sessions/` | the agents (read-only) |
+| Agent transcripts | `~/.claude/`, `~/.pi/agent/sessions/`, `~/.codex/sessions/`, `<data dir>/harness/` | the agents (read-only) |
 
 ## Where to change what
 
@@ -136,7 +138,8 @@ cover the runtime.
   `#[serde(default)]`, so older `state.json` files still load.
 - **An agent backend.** Add an `AgentKind` variant, teach
   `spawn::command::build_agent_command` its command line, add a scanner in
-  `sessions/` and a dialect in `conversation/`.
+  `sessions/` and a dialect in `conversation/`. The compiler lists the
+  remaining `match`es; `sessions::harness` is the smallest backend to copy.
 - **A persistent-agent action.** Put it in `harness/` taking the agent dir,
   writing through `update_state`, so the supervisor and the CLI share it.
   Add a `HarnessCommand` for the key and an arm in `bin/src/cli/agent.rs`.

@@ -34,13 +34,13 @@ a table here already uses that name.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `kind` | `"claude"` | Backend: `claude`, `pi` or `codex`. |
+| `kind` | `"claude"` | Backend: `claude`, `pi`, `codex` or `harness`. |
 | `command` | `"hal-new"` | Shell command that starts the agent. hal appends model, resume and prompt arguments, so keep `--model`/`-m`/`resume` out of it. |
 | `use_bridge` | `false` | Pi only: load hal's heartbeat extension, so the hub sees the session's live state. |
 | `models` | `[]` | Model-picker entries (`N`). Each is an id string or `{ label, id }`. Empty on a `claude` agent means the three built-in Claude models; on others, the command's own default. |
 | `hotkey` | none | One character that spawns this agent in the selected session's folder on the Sessions tab. Shadows the built-in key it collides with. Malformed or duplicate hotkeys are dropped with a log warning. |
 | `account` | none | A `resources.toml` account to run under. Spawning fails when the account does not exist or has another provider. |
-| `effort` | none | Reasoning effort: `--effort` for Claude, `-c model_reasoning_effort=` for Codex, ignored for Pi. |
+| `effort` | none | Reasoning effort: `--effort` for Claude and harness, `-c model_reasoning_effort=` for Codex, ignored for Pi. |
 
 ```toml
 [agents.codex]
@@ -48,6 +48,17 @@ kind = "codex"
 command = "codex --yolo"
 models = [{ label = "GPT 5.6 Sol", id = "gpt-5.6-sol" }]
 hotkey = "C"
+```
+
+`kind = "harness"` runs the `harness` CLI, a minimal coding agent; it is not
+hal's own persistent agents. hal reads the status file each running harness
+keeps, so a build of harness that predates that file gets no card.
+
+```toml
+[agents.harness]
+kind = "harness"
+command = "harness"
+hotkey = "m"
 ```
 
 ## `[projects]`
