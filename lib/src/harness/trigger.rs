@@ -194,6 +194,7 @@ pub fn run_poll(command: &str, cwd: &Path, timeout: Duration) -> Result<Option<S
         c
     };
     cmd.current_dir(cwd)
+        .env("PATH", crate::platform::paths::child_path())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -336,6 +337,25 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(out.len(), 200_000);
+    }
+
+    /// A poll calls `hal` back (pr-fix's watch.py finishes stalled cards),
+    /// so it must find the hal running it even when the hub's PATH lacks it.
+    #[cfg(unix)]
+    #[test]
+    fn poll_finds_the_running_hal_first_on_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let own = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+
+        let first = run_poll("echo \"${PATH%%:*}\"", tmp.path(), Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(Path::new(&first), own);
     }
 
     #[test]

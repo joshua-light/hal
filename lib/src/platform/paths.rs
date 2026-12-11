@@ -22,6 +22,23 @@ pub fn expand_home(p: &str) -> PathBuf {
     }
 }
 
+/// PATH for a process hal starts: hal's own directory first, then the
+/// inherited PATH. Polls, ticks and inbox sources call `hal` back, and must
+/// find the one running them: the hub may be started from a shell whose
+/// `hal` is a function or an alias, which no child process can see.
+pub fn child_path() -> std::ffi::OsString {
+    let inherited = std::env::var_os("PATH").unwrap_or_default();
+    let Some(own) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+    else {
+        return inherited;
+    };
+    let mut paths = vec![own];
+    paths.extend(std::env::split_paths(&inherited));
+    std::env::join_paths(paths).unwrap_or(inherited)
+}
+
 pub fn hal_home() -> Option<PathBuf> {
     dirs::home_dir().map(|h| h.join(".hal"))
 }

@@ -164,7 +164,7 @@ pub fn run(
     let spawn = crate::title::spawn_argv().unwrap_or_else(|| vec!["claude".into()]);
     // Agents report back through `hal agent note`; make sure the `hal`
     // they find is the one running them, even when it isn't on PATH.
-    let path = child_path();
+    let path = crate::platform::paths::child_path();
     let (exe, base) = spawn.split_first().expect("non-empty argv");
     let mut cmd = Command::new(exe);
     cmd.args(base)
@@ -311,21 +311,6 @@ fn stream(mut cmd: Command, timeout: Duration, session_started: &dyn Fn(&str)) -
 fn session_id_of(line: &str) -> Option<String> {
     let msg: serde_json::Value = serde_json::from_str(line).ok()?;
     msg.get("session_id")?.as_str().map(str::to_string)
-}
-
-/// PATH for the child: our own binary's directory first, then the
-/// inherited PATH.
-fn child_path() -> std::ffi::OsString {
-    let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let Some(own) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-    else {
-        return inherited;
-    };
-    let mut paths = vec![own];
-    paths.extend(std::env::split_paths(&inherited));
-    std::env::join_paths(paths).unwrap_or(inherited)
 }
 
 fn append_log(path: &Path, header: &str, raw: &str) -> std::io::Result<()> {

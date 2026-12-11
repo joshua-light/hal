@@ -101,7 +101,8 @@ impl Source {
             c.arg("/C").arg(&program).args(args);
             c
         };
-        cmd.env(SETTINGS_ENV, settings.to_string());
+        cmd.env(SETTINGS_ENV, settings.to_string())
+            .env("PATH", crate::platform::paths::child_path());
         if let Some(state) = self.state() {
             cmd.env(STATE_ENV, state);
         }
