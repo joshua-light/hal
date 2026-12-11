@@ -58,7 +58,7 @@ pub fn start_card(task_id: &str) -> Result<(), OpError> {
 mod tests {
     use super::*;
     use crate::link::{FixLink, Link};
-    use crate::ops::link::target::{board_card, without_a_brief};
+    use crate::ops::link::target::{board_card, without_a_delta};
 
     fn fix_link(query: &str) -> FixLink {
         let raw = format!(
@@ -92,7 +92,7 @@ mod tests {
             assert!(notes[0].text.contains("pull-requests/11280"));
             assert!(notes[0].text.contains("Verification:"));
             // With a note on it, a role link would pass the hand-over gate.
-            without_a_brief(&card).expect("the brief is the note");
+            without_a_delta(&card).expect("the brief is the note");
         });
     }
 

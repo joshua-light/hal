@@ -243,11 +243,29 @@ pub fn notes_of(task: &TaskState) -> Vec<Note> {
         .collect()
 }
 
-/// `hal board notes` body: the notes of a card.
-pub fn task_notes(task_id: &str) -> Result<Vec<Note>, OpError> {
+/// What a session reads before it acts on a card: the user's Description as
+/// it is now, then the notes. The Description comes first because it is the
+/// contract — the notes record what changed against it, and a session that
+/// reads only the notes works from someone's summary of what the user said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Record {
+    pub description: String,
+    pub notes: Vec<Note>,
+}
+
+/// `hal board notes` body: the card's Description and its notes.
+pub fn task_record(task_id: &str) -> Result<Record, OpError> {
     let state = store::read_task_state(task_id)
         .map_err(|e| OpError::NotFound(format!("no board task {}: {}", task_id, e)))?;
-    Ok(notes_of(&state))
+    Ok(Record {
+        description: state.prompt.trim().to_string(),
+        notes: notes_of(&state),
+    })
+}
+
+/// The notes of a card, without its Description.
+pub fn task_notes(task_id: &str) -> Result<Vec<Note>, OpError> {
+    task_record(task_id).map(|record| record.notes)
 }
 
 /// Remove artifact `index` from a task: drop the record (fixing

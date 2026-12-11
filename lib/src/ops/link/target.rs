@@ -69,7 +69,7 @@ pub fn target(link: &Link, agent: Option<&str>) -> Result<LinkTarget, OpError> {
                 )));
             }
             if task.is_handover() {
-                without_a_brief(&card)?;
+                without_a_delta(&card)?;
                 without_a_verification_role(task, card.kind.as_deref())?;
             }
             Ok(LinkTarget {
@@ -130,20 +130,20 @@ fn chore_target(chore: &dyn Chore, agent: AgentConfig) -> Result<LinkTarget, OpE
     })
 }
 
-/// No hand-over without a brief. The session that hands a card to the next
-/// role must have written down what the task is and how it is verified;
-/// that record is the card's notes, and a card with none has nothing to hand
-/// over. The rule lives here so every role link, from any caller, passes
+/// No hand-over without a Delta. The session that hands a card to the next
+/// role must have written down what the conversation added to the
+/// Description — if only `Delta: none` — and a card with no note has not
+/// said even that. The rule lives here so every role link, from any caller, passes
 /// the same gate.
-pub(super) fn without_a_brief(card: &TaskState) -> Result<(), OpError> {
+pub(super) fn without_a_delta(card: &TaskState) -> Result<(), OpError> {
     if crate::ops::task::notes_of(card).is_empty() {
         return Err(OpError::conflict_with_recipe(
             format!(
-                "no hand-over without a brief: card {} has no note",
+                "no hand-over without a Delta: card {} has no note",
                 card.task_id
             ),
             format!(
-                "hal board note --task {} --text '<problem, solution, verification>'",
+                "hal board note --task {} --text 'Delta: none — the Description is the contract.'",
                 card.task_id
             ),
         ));

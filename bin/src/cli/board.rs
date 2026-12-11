@@ -175,13 +175,15 @@ fn piped_stdin() -> Result<String, CliError> {
 
 /// `hal board notes --task ID [--json]`
 ///
-/// The card's notes in attach order: the record a session reads before it
-/// acts on a card. Plain output separates notes by a dated rule; `--json`
-/// emits `{"ok":true,"notes":[{added_at,caption,path,text}…]}`.
+/// The record a session reads before it acts on a card: the user's
+/// Description as it is now, then the notes in attach order. Plain output
+/// puts the Description under its own rule and separates notes by a dated
+/// one; `--json` emits
+/// `{"ok":true,"description":…,"notes":[{added_at,caption,path,text}…]}`.
 fn board_notes(args: &[String]) -> Result<(), CliError> {
     let f = parse_flags(args)?;
     let task_id = super::require_task(&f)?;
-    let notes = ops::task::task_notes(&task_id)?;
+    let ops::task::Record { description, notes } = ops::task::task_record(&task_id)?;
     if f.json {
         let arr: Vec<serde_json::Value> = notes
             .iter()
@@ -194,13 +196,18 @@ fn board_notes(args: &[String]) -> Result<(), CliError> {
                 })
             })
             .collect();
-        print_json(&serde_json::json!({ "ok": true, "task_id": task_id, "notes": arr }));
+        print_json(&serde_json::json!({
+            "ok": true,
+            "task_id": task_id,
+            "description": description,
+            "notes": arr,
+        }));
         return Ok(());
     }
-    for (i, note) in notes.iter().enumerate() {
-        if i > 0 {
-            println!();
-        }
+    println!("── Description (the user's words; the notes are measured against it)");
+    println!("{}", description);
+    for note in &notes {
+        println!();
         println!("── {} · {}", when(note.added_at), note.path);
         println!("{}", note.text);
     }
@@ -324,6 +331,26 @@ mod tests {
                 Some("Problem: the cache is cold")
             );
             assert!(board_notes(&argv(&["--task", &id, "--json"])).is_ok());
+        });
+    }
+
+    /// The Description is read with the notes, so a session that rereads
+    /// the card after a compaction gets the user's words and not only the
+    /// summaries written about them — and gets them as they are now.
+    #[test]
+    fn the_record_starts_with_the_description_as_it_is_now() {
+        with_tempdir_home(|| {
+            board_add(&argv(&["--text", "Cache research"])).expect("add");
+            let id = PersonalBoard::load().tasks()[0].task_id.clone();
+            board_note(&argv(&["--task", &id, "--text", "Delta: none"])).expect("note");
+            PersonalBoard::load()
+                .rename(&id, "Cache research\n\nDone when: a table")
+                .expect("edit the description");
+
+            let record = ops::task::task_record(&id).expect("record");
+            assert_eq!(record.description, "Cache research\n\nDone when: a table");
+            assert_eq!(record.notes.len(), 1);
+            assert!(board_notes(&argv(&["--task", &id])).is_ok());
         });
     }
 
