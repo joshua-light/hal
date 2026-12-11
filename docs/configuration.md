@@ -233,7 +233,8 @@ request's page lists the pushes since your last word on it (your approval,
 review or comment), newest first: who pushed, each commit, and the files it
 changes. A merge commit's files are not listed, and a rebase or force push
 says how many commits it replaced. Before you say anything, the page shows
-the newest push alone. The Comments section lists the open threads that
+the newest push alone. The Merge section lists your own open pull requests
+that can be merged (below). The Comments section lists the open threads that
 wait on you, a group per pull request:
 
 - On your own pull request, a thread waits on you when someone else has the
@@ -252,6 +253,7 @@ thread (and its task, when its root is one), `e` explains the pull request.
 | `strip` | none | Bylines a tool signs comments with, left out wherever a comment is shown. |
 | `explain` | none | A shell command that reads a prompt on stdin and prints Markdown, as `claude -p --model claude-sonnet-5-5`. Without it, `e` does nothing. Answers are kept until the title or description changes. |
 | `agents` | none | Agents that post comments, under your name or another's (below). |
+| `jira` | none | The Jira the pull requests are for (below). Without it, the Merge section waits on approvals alone. |
 
 An agent is known by how it signs: `opens`, `ends` or both, each one text or
 a list. A comment is the first agent's whose signature it carries, and is
@@ -276,6 +278,34 @@ name = "Automated review"
 role = "reviewer"
 opens = "#### Review by "
 tag = '^\*\*\[(\w+)\]\*\*'
+```
+
+A pull request of yours can be merged when every reviewer approved it (one
+at least, drafts aside) and every Jira issue it is for lets it go. The
+issues it is for are those Bitbucket links it to (title, branch, commits);
+when it links none, the keys its description and comments name, an agent's
+comment aside. A pull request with no issue (a plugin, an experiment, a
+repository Jira does not track) waits on approvals alone. An issue lets it
+go when one of the `ready` gates holds: the field's text begins with the
+value, so a trailing emoji need not be written. Bitbucket's own merge
+checks are not a gate, but the item says when they block it or the branch
+conflicts. The item is keyed by the head commit, so one you marked seen
+comes back with the next push.
+
+| Key under `jira` | Meaning |
+|---|---|
+| `url` | Jira Server or Data Center, `https://jira.example.com`. |
+| `token` | Your personal access token. Write it as a secret (above). |
+| `ready` | The gates, each a `field` (its name, `Status` among them) and a `value`. At least one. |
+
+```toml
+[inbox.sources.reviews.jira]
+url = "https://jira.example.com"
+token = { keychain = "jira" }
+ready = [
+  { field = "Validation Strategy", value = "Developer Validation Only" },
+  { field = "Status", value = "Ready for merge" },
+]
 ```
 
 ## `[keymap.<place>]`

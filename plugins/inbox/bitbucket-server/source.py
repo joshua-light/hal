@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """hal's Inbox source for Bitbucket Server (Data Center): pull requests to
-review, and comment threads that wait on you.
+review, your own that can be merged, and comment threads that wait on you.
 
 hal runs it with the settings of its `[inbox.sources.<name>]` table as JSON
 in HAL_INBOX_SETTINGS (each setting is described in hal's
@@ -13,7 +13,9 @@ and those you approved left out until someone pushes after your approval.
 Its key is `review/<project>/<repo>/<number>@<head>`, so one you marked seen
 comes back with its next commit; its dot is green when you approved it,
 yellow when you said it needs work and white before your word; and its
-page lists the pushes since your last word on it (pushes.py). The Comments section lists the threads whose
+page lists the pushes since your last word on it (pushes.py). The Merge section lists your own open pull
+requests that can be merged (merges.py), keyed `merge/<project>/<repo>/<number>@<head>`
+the same way. The Comments section lists the threads whose
 turn is yours, a group per pull request; a thread's key is
 `<project>/<repo>/<number>/<root>@<newest>`.
 
@@ -35,6 +37,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import merges
 import pushes
 import threads
 from bitbucket import Bitbucket
@@ -45,6 +48,7 @@ NOISE = re.compile(r"^(#+\s|\*\*\[\w+\]\*\*|\s*$)")
 
 # The two parts of the list, each with its Nerd Font (Octicons) glyph.
 PRS = {"name": "PRs", "icon": ""}
+MERGE = {"name": "Merge", "icon": ""}
 COMMENTS = {"name": "Comments", "icon": ""}
 
 STATUS = {"APPROVED": "approved", "NEEDS_WORK": "needs work", "UNAPPROVED": "not reviewed"}
@@ -61,6 +65,10 @@ class Settings:
         self.bitbucket = Bitbucket(raw["url"], raw["token"])
         try:
             self.rules = threads.Rules(raw)
+        except ValueError as e:
+            raise SystemExit(str(e)) from e
+        try:
+            self.tracker = merges.Tracker(raw["jira"]) if raw.get("jira") else None
         except ValueError as e:
             raise SystemExit(str(e)) from e
         self.explain = raw.get("explain")
@@ -163,9 +171,24 @@ def to_review(prs, me, history, settings, files):
     request I review, keyed by its head commit. Not reviewed come first,
     newest first. `files(project, repo, commit)` reads a commit's paths."""
     with ThreadPoolExecutor(max_workers=8) as pool:
-        found = [f for f in pool.map(lambda raw: review(raw, me, history, settings, files), prs) if f]
-    found.sort(key=lambda f: f[1:])
-    return [{"title": "", "project": repo, "section": PRS, "items": [i for i, _, _ in in_it]}
+        found = list(pool.map(lambda raw: review(raw, me, history, settings, files), prs))
+    return by_repo(found, PRS)
+
+
+def to_merge(prs, history, settings):
+    """The Merge section, a group per repository: one item per open pull
+    request of mine that can be merged, keyed by its head commit; the one
+    updated last first."""
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        found = list(pool.map(lambda raw: mergeable(raw, history, settings), prs))
+    return by_repo(found, MERGE)
+
+
+def by_repo(found, section):
+    """Items, each found as (item, repository, place in the order) or None,
+    as a section's groups: one untitled group per repository."""
+    found = sorted((f for f in found if f), key=lambda f: f[1:])
+    return [{"title": "", "project": repo, "section": section, "items": [i for i, _, _ in in_it]}
             for repo, in_it in itertools.groupby(found, key=lambda f: f[1])]
 
 
@@ -204,16 +227,58 @@ def review(raw, me, history, settings, files):
     }, pr["repo"], (status != "UNAPPROVED", -raw["updatedDate"]))
 
 
+def mergeable(raw, history, settings):
+    """One pull request of mine that can be merged as an item, with its
+    repository and its place in the order; None for a draft, one not every
+    reviewer approved, or one an issue of which does not let it go."""
+    if raw.get("draft") or not merges.approved(raw):
+        return None
+    pr = pull_request(raw)
+    where = (pr["project"], pr["repo"], pr["number"])
+    bitbucket, tracker = settings.bitbucket, settings.tracker
+    found = merges.issues(bitbucket.issues(*where), raw, history[where], settings.rules, tracker) if tracker else []
+    if merges.blocked(found):
+        return None
+    check = bitbucket.merge(*where)
+    head = raw["fromRef"]["latestCommit"]
+    gates = ["{} {}".format(i.key, i.gate.value) for i in found]
+    if tracker and not found:
+        gates = ["no issue"]
+    if check.get("conflicted"):
+        gates.append("conflicted")
+    elif not check.get("canMerge", True):
+        gates.append("checks block it")
+    facts = ["[{}]({}): {}".format(i.key, i.url, i.gate) for i in found]
+    facts += ["Bitbucket: " + v.get("summaryMessage", "a merge check vetoes it") for v in check.get("vetoes") or []]
+    return ({
+        "key": "merge/{}/{}/{}@{}".format(pr["project"], pr["repo"], pr["number"], head),
+        "kind": "merge",
+        "title": named(pr),
+        "explainable": bool(settings.explain),
+        "where": " · ".join(gates) or "approved",
+        "who": raw["toRef"]["displayId"],
+        "url": pr["url"],
+        "body": page(raw, "You", head, facts),
+    }, pr["repo"], (-raw["updatedDate"],))
+
+
 def review_page(raw, author, head, pushed):
     """A pull request to review, as Markdown: who, where to, who said what,
     the pushes `pushed` I have not seen, and its description."""
+    return page(raw, author, head, [], pushed)
+
+
+def page(raw, author, head, more, pushed=None):
+    """A pull request as Markdown: who wants what where, who said what,
+    the `more` facts, the pushes `pushed`, and its description."""
     facts = [
-        "**{}** wants `{}` in `{}`".format(author, raw["fromRef"]["displayId"], raw["toRef"]["displayId"]),
+        "**{}** {} `{}` in `{}`".format(author, "want" if author == "You" else "wants",
+                                        raw["fromRef"]["displayId"], raw["toRef"]["displayId"]),
         "Head `{}`, updated {}".format(head[:11], pushes.when(raw["updatedDate"])),
         "Reviewers: " + ", ".join("{} ({})".format(r["user"].get("displayName", r["user"]["slug"]),
                                                    STATUS.get(r["status"], r["status"].lower()))
                                   for r in raw["reviewers"]),
-    ]
+    ] + more
     tasks = raw.get("properties", {}).get("openTaskCount", 0)
     if tasks:
         facts.append("{} open task{}".format(tasks, "s" if tasks != 1 else ""))
@@ -235,7 +300,8 @@ def listing(settings):
     groups.sort(key=lambda g: (g["project"], not any(i["kind"] == "question" for i in g["items"]),
                                not g["items"], g["title"]))
     files = pushes.Files(bitbucket, settings.state / "commits")
-    return {"groups": to_review(raw["REVIEWER"], me, history, settings, files.of) + groups}
+    return {"groups": to_review(raw["REVIEWER"], me, history, settings, files.of)
+            + to_merge(raw["AUTHOR"], history, settings) + groups}
 
 
 def act(settings, key, action, *args):
@@ -284,7 +350,7 @@ def explain(settings, key):
     description changes."""
     if not settings.explain:
         raise SystemExit("set explain under the source's table in config.toml")
-    project, repo, number = key.removeprefix("review/").split("/")[:3]
+    project, repo, number = re.sub(r"^(review|merge)/", "", key).split("/")[:3]
     number = number.split("@", 1)[0]
     bitbucket = settings.bitbucket
     pr = bitbucket.pull_request(project, repo, number)

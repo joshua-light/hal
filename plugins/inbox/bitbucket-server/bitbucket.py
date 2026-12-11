@@ -12,6 +12,8 @@ import urllib.request
 API = "/rest/api/latest"
 # Reactions live in their own plugin's REST space, not the core API's.
 LIKES = "/rest/comment-likes/latest"
+# So do the Jira issues a pull request is linked to.
+ISSUES = "/rest/jira/latest"
 
 
 class BitbucketError(RuntimeError):
@@ -92,6 +94,22 @@ class Bitbucket:
     def activities(self, project, repo, number):
         """The pull request's activity, newest first; comment threads among it."""
         return list(self.pages(self.path(project, repo, number) + "/activities"))
+
+    def issues(self, project, repo, number):
+        """The Jira keys Bitbucket links the pull request to, from its title,
+        branch and commits; none when the server has no Jira linked."""
+        try:
+            found = self.request("GET", self.path(project, repo, number) + "/issues", space=ISSUES)
+        except BitbucketError as e:
+            if e.status == 404:
+                return []
+            raise
+        return [i["key"] for i in found] if isinstance(found, list) else []
+
+    def merge(self, project, repo, number):
+        """Whether Bitbucket would merge the pull request now: `canMerge`,
+        `conflicted`, and the `vetoes` of its merge checks."""
+        return self.request("GET", self.path(project, repo, number) + "/merge")
 
     def comment(self, project, repo, number, comment):
         return self.request("GET", "{}/comments/{}".format(self.path(project, repo, number), comment))

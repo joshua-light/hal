@@ -13,6 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import merges  # noqa: E402
 import source  # noqa: E402
 import threads  # noqa: E402
 
@@ -285,6 +286,115 @@ class Pushes(unittest.TestCase):
         self.assertIn("**Bob** rewrote the branch: 2 commits in place of 3", item["body"])
         self.assertIn("- `m1` Merge main _(merge)_\n- `c2` Second", item["body"])
         self.assertNotIn("First", item["body"])
+
+
+class Jira:
+    """Issues by key, as fields by name; a key it lacks is unknown to Jira."""
+
+    def __init__(self, **issues):
+        self.issues = issues
+
+    def issue(self, key):
+        return self.issues.get(key.replace("-", "_"))
+
+    def browse(self, key):
+        return "https://jira/browse/" + key
+
+
+class Bitbucket:
+    def __init__(self, linked=(), check=None):
+        self.linked, self.check = list(linked), check or {"canMerge": True, "vetoes": []}
+
+    def issues(self, project, repo, number):
+        return self.linked
+
+    def merge(self, project, repo, number):
+        return self.check
+
+
+READY = [{"field": "Validation Strategy", "value": "Developer Validation Only"},
+         {"field": "Status", "value": "Ready for merge"}]
+
+
+class Mine:
+    """A pull request of mine, every reviewer's word on it set."""
+
+    def __init__(self, *statuses, description="", draft=False):
+        self.statuses, self.description, self.draft, self.activities = statuses, description, draft, []
+
+    def raw(self):
+        return {"id": 7, "title": "Fix it", "author": {"user": {"slug": ME}}, "draft": self.draft,
+                "description": self.description,
+                "toRef": {"displayId": "main", "repository": {"slug": "repo", "project": {"key": "P"}}},
+                "fromRef": {"displayId": "fix", "latestCommit": "h1"},
+                "links": {"self": [{"href": "https://bb/pr/7"}]}, "updatedDate": 1000,
+                "reviewers": [{"user": {"slug": "r{}".format(n)}, "status": s} for n, s in enumerate(self.statuses)]}
+
+    def item(self, bitbucket=None, r=None, **issues):
+        settings = Settings(r or rules())
+        settings.bitbucket = bitbucket or Bitbucket()
+        settings.tracker = merges.Tracker({"url": "https://jira", "token": "t", "ready": READY})
+        settings.tracker.jira = Jira(**issues)
+        groups = source.to_merge([self.raw()], {("P", "repo", 7): self.activities}, settings)
+        return groups[0]["items"][0] if groups else None
+
+
+def fields(status, strategy="Full QA Testing 🟢"):
+    return {"Status": {"name": status}, "Validation Strategy": {"value": strategy}}
+
+
+class Merge(unittest.TestCase):
+    def test_every_reviewer_must_approve(self):
+        self.assertIsNone(Mine().item())
+        self.assertIsNone(Mine("APPROVED", "NEEDS_WORK").item())
+        self.assertIsNone(Mine("APPROVED", draft=True).item())
+        item = Mine("APPROVED", "APPROVED").item()
+        self.assertEqual((item["kind"], item["where"], item["key"]), ("merge", "no issue", "merge/P/repo/7@h1"))
+
+    def test_an_issue_lets_it_go_by_its_validation_strategy_or_its_status(self):
+        pr = Mine("APPROVED")
+        linked = Bitbucket(["ABC-1"])
+        self.assertIsNone(pr.item(linked, ABC_1=fields("In Review")))
+        item = pr.item(linked, ABC_1=fields("In Review", "Developer Validation Only 🔴"))
+        self.assertEqual(item["where"], "ABC-1 Developer Validation Only")
+        self.assertIn("[ABC-1](https://jira/browse/ABC-1): Validation Strategy: Developer Validation Only",
+                      item["body"])
+        self.assertEqual(pr.item(linked, ABC_1=fields("Ready for Merge"))["where"], "ABC-1 Ready for merge")
+
+    def test_every_issue_must_let_it_go(self):
+        pr = Mine("APPROVED")
+        two = Bitbucket(["ABC-1", "ABC-2"])
+        self.assertIsNone(pr.item(two, ABC_1=fields("Ready for merge"), ABC_2=fields("Open")))
+
+    def test_without_a_linked_issue_the_description_and_a_persons_comment_name_it(self):
+        pr = Mine("APPROVED", description="Part of ABC-1, see UTF-8.")
+        self.assertIsNone(pr.item(ABC_1=fields("Open")))
+        self.assertEqual(pr.item(ABC_1=fields("Ready for merge"))["where"], "ABC-1 Ready for merge")
+
+        pr = Mine("APPROVED")
+        thread = Pr()
+        root = thread.say(BOB, "#### Review by Opus\n\nSee `feature/ABC-2-other`.")
+        thread.say(BOB, "This is ABC-1.", under=root)
+        pr.activities = thread.roots
+        self.assertIsNone(pr.item(r=rules(REVIEW), ABC_1=fields("Open"), ABC_2=fields("Open")))
+        self.assertEqual(pr.item(r=rules(REVIEW), ABC_1=fields("Ready for merge"), ABC_2=fields("Open"))["where"],
+                         "ABC-1 Ready for merge")
+
+    def test_a_linked_issue_outranks_a_named_one(self):
+        pr = Mine("APPROVED", description="Follows ABC-2.")
+        item = pr.item(Bitbucket(["ABC-1"]), ABC_1=fields("Ready for merge"), ABC_2=fields("Open"))
+        self.assertEqual(item["where"], "ABC-1 Ready for merge")
+
+    def test_bitbucket_says_what_blocks_the_merge_itself(self):
+        check = {"canMerge": False, "vetoes": [{"summaryMessage": "Requires all tasks to be resolved"}]}
+        item = Mine("APPROVED").item(Bitbucket(check=check))
+        self.assertEqual(item["where"], "no issue · checks block it")
+        self.assertIn("Bitbucket: Requires all tasks to be resolved", item["body"])
+        self.assertEqual(Mine("APPROVED").item(Bitbucket(check={"conflicted": True}))["where"], "no issue · conflicted")
+
+    def test_a_tracker_without_a_gate_is_refused(self):
+        with self.assertRaises(ValueError):
+            merges.Tracker({"url": "https://jira", "token": "t"})
 
 
 class Run(unittest.TestCase):

@@ -29,7 +29,7 @@ function) to `hal-new` yourself: until you do, new sessions exit at once.
 - **Agents**: persistent agents that wake on events and run unattended. Shown
   once `~/.hal/agents/` exists.
 - **Inbox**: what waits on you elsewhere (review threads, questions an
-  agent asked you), read from sources you configure, grouped and one
+  agent asked you, your pull requests that can be merged), read from sources you configure, grouped and one
   key away: a number answers an item's numbered question, `d` resolves it,
   `Space` marks it seen until it moves on, `e` explains it in plain
   words, `o` opens it.
