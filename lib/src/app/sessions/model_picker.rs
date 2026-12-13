@@ -1,10 +1,12 @@
-//! Agent and model choice for new sessions: the model picker (`N`) and the
-//! run's default agent (`A`).
+//! New sessions can start with a model (`N`) or preset (`P`). The agent picker
+//! (`A`) changes the default agent for this run.
 
-use crate::agent::AgentConfig;
+use crate::agent::{AgentConfig, AgentKind};
 use crate::app::picker_list::{rank_rows, step, PickerRow, Searchable};
 use crate::app::{App, View};
 use crate::config;
+use crate::spawn::SessionTarget;
+use std::collections::BTreeMap;
 
 /// State behind [`View::ModelPicker`]: where the new session will spawn
 /// (captured at open time so a rescan can't move the target), the live fuzzy
@@ -18,16 +20,23 @@ pub struct ModelPickerState {
     pub rows: Vec<PickerRow>,
     pub choices: Vec<ModelPickerChoice>,
     agents: Vec<AgentConfig>,
+    source: Choices,
 }
 
-/// A model choice for the currently-selected coding agent. Agents with no
+#[derive(Clone, Debug)]
+enum Choices {
+    Models,
+    Presets(BTreeMap<String, Vec<String>>),
+}
+
+/// A model or preset of the currently selected agent. Agents with no
 /// configured models get one choice with no override, leaving the provider
 /// and model in their command untouched.
 #[derive(Clone, Debug)]
 pub struct ModelPickerChoice {
     pub label: String,
     pub detail: String,
-    pub model_id: Option<String>,
+    id: Option<String>,
 }
 
 /// State behind [`View::AgentPicker`]. Agent ids are sorted so the picker is
@@ -58,7 +67,50 @@ impl AgentPickerState {
 }
 
 impl ModelPickerState {
-    pub(crate) fn new(cwd: String, default_agent_id: String, mut agents: Vec<AgentConfig>) -> Self {
+    pub(crate) fn new(cwd: String, default_agent_id: String, agents: Vec<AgentConfig>) -> Self {
+        Self::from_agents(cwd, default_agent_id, agents, Choices::Models)
+    }
+
+    fn presets(cwd: String, default_agent_id: String, config: &config::Config) -> Option<Self> {
+        let agents = config
+            .resolved_agents()
+            .into_values()
+            .filter(|agent| agent.kind == AgentKind::Harness)
+            .collect::<Vec<_>>();
+        if agents.is_empty() {
+            return None;
+        }
+        let mut presets = BTreeMap::new();
+        for agent in &agents {
+            let mut names = config
+                .agents
+                .get(&agent.id)
+                .map(|a| a.presets.clone())
+                .unwrap_or_default();
+            names.retain(|name| !name.trim().is_empty());
+            if names.is_empty() {
+                names = vec!["default".into(), "coding".into()];
+            }
+            presets.insert(agent.id.clone(), names);
+        }
+        Some(Self::from_agents(
+            cwd,
+            default_agent_id,
+            agents,
+            Choices::Presets(presets),
+        ))
+    }
+
+    pub fn is_preset_picker(&self) -> bool {
+        matches!(self.source, Choices::Presets(_))
+    }
+
+    fn from_agents(
+        cwd: String,
+        default_agent_id: String,
+        mut agents: Vec<AgentConfig>,
+        source: Choices,
+    ) -> Self {
         agents.sort_by(|a, b| a.id.cmp(&b.id));
         let agent_id = agents
             .iter()
@@ -74,6 +126,7 @@ impl ModelPickerState {
             rows: Vec::new(),
             choices: Vec::new(),
             agents,
+            source,
         };
         picker.reload_choices();
         picker
@@ -93,11 +146,11 @@ impl ModelPickerState {
         self.selected = step(self.selected, delta, self.rows.len());
     }
 
-    pub fn selected_model(&self) -> Option<(&str, Option<&str>)> {
+    pub fn selected_choice(&self) -> Option<(&str, Option<&str>)> {
         self.rows
             .get(self.selected)
             .and_then(|row| self.choices.get(row.choice))
-            .map(|choice| (choice.label.as_str(), choice.model_id.as_deref()))
+            .map(|choice| (choice.label.as_str(), choice.id.as_deref()))
     }
 
     pub fn has_multiple_agents(&self) -> bool {
@@ -127,11 +180,21 @@ impl ModelPickerState {
             .iter()
             .find(|agent| agent.id == self.agent_id)
             .map(|agent| {
+                if let Choices::Presets(presets) = &self.source {
+                    return presets[&agent.id]
+                        .iter()
+                        .map(|name| ModelPickerChoice {
+                            label: name.clone(),
+                            detail: String::new(),
+                            id: Some(name.clone()),
+                        })
+                        .collect();
+                }
                 if agent.models.is_empty() {
                     vec![ModelPickerChoice {
                         label: "Configured provider/model".into(),
                         detail: agent.command.clone(),
-                        model_id: None,
+                        id: None,
                     }]
                 } else {
                     agent
@@ -140,7 +203,7 @@ impl ModelPickerState {
                         .map(|model| ModelPickerChoice {
                             label: model.label.clone(),
                             detail: model.id.clone(),
-                            model_id: Some(model.id.clone()),
+                            id: Some(model.id.clone()),
                         })
                         .collect()
                 }
@@ -177,6 +240,21 @@ impl App {
             self.default_session_agent_id.clone(),
             config::get().resolved_agents().into_values().collect(),
         ));
+        self.view = View::ModelPicker;
+    }
+
+    pub fn enter_preset_picker(&mut self) {
+        let Some(cwd) = self.default_spawn_cwd() else {
+            self.set_status("no cwd to spawn in".into());
+            return;
+        };
+        let Some(picker) =
+            ModelPickerState::presets(cwd, self.default_session_agent_id.clone(), config::get())
+        else {
+            self.set_status("configure a hal-code agent to pick a preset".into());
+            return;
+        };
+        self.model_picker = Some(picker);
         self.view = View::ModelPicker;
     }
 
@@ -240,15 +318,14 @@ impl App {
         }
     }
 
-    /// Enter on the model picker: spawn a fresh session in the captured cwd,
-    /// applying the highlighted model override when that agent supports one,
+    /// Enter starts a session in the captured cwd with the chosen model or preset,
     /// with the spawn watchdog armed (same contract as `n`).
     pub fn spawn_from_model_picker(&mut self) {
-        let Some((label, model_id)) = self
+        let Some((label, id)) = self
             .model_picker
             .as_ref()
-            .and_then(ModelPickerState::selected_model)
-            .map(|(label, model_id)| (label.to_string(), model_id.map(str::to_string)))
+            .and_then(ModelPickerState::selected_choice)
+            .map(|(label, id)| (label.to_string(), id.map(str::to_string)))
         else {
             return;
         };
@@ -256,12 +333,16 @@ impl App {
             return;
         };
         self.view = View::Grid;
+        let (target, model) = match picker.source {
+            Choices::Models => (None, id),
+            Choices::Presets(_) => (id.map(SessionTarget::Preset), None),
+        };
         let status = match self.runtime.spawn_session(
             &picker.agent_id,
             &picker.cwd,
+            target,
             None,
-            None,
-            model_id.as_deref(),
+            model.as_deref(),
             false,
         ) {
             Ok(name) => {
@@ -282,7 +363,7 @@ mod tests {
     use crate::models::SessionState;
 
     #[test]
-    fn open_model_picker_captures_cwd_and_spawn_uses_selected_model() {
+    fn open_model_picker_captures_cwd_and_spawn_uses_selected_choice() {
         crate::test_util::with_temp_home(|| {
             let (mut app, runtime) = app_with(vec![session(
                 "sid-1",
@@ -313,6 +394,39 @@ mod tests {
     }
 
     #[test]
+    fn preset_picker_filters_and_spawns_in_the_captured_folder_without_a_model_override() {
+        crate::test_util::with_temp_home(|| {
+            let cfg = toml::from_str(
+                r#"
+                [agents.hal-code]
+                kind = "hal-code"
+                command = "hal-code --provider codex"
+                hotkey = "h"
+                models = ["other"]
+                presets = ["default", "coding", "review"]
+            "#,
+            )
+            .unwrap();
+            let (mut app, runtime) = app_with(vec![]);
+            let mut picker =
+                super::ModelPickerState::presets("/tmp/proj".into(), "claude".into(), &cfg)
+                    .unwrap();
+            assert_eq!(cfg.agent_for_hotkey('h'), Some("hal-code"));
+            assert!(picker.is_preset_picker());
+            assert!(!picker.has_multiple_agents());
+            picker.push_filter('v');
+            assert_eq!(picker.rows.len(), 1);
+            app.model_picker = Some(picker);
+            app.spawn_from_model_picker();
+            let calls = runtime.spawns.lock().unwrap();
+            assert_eq!(calls[0].cwd, "/tmp/proj");
+            assert_eq!(calls[0].agent_id, "hal-code");
+            assert_eq!(calls[0].model, None);
+            assert_eq!(calls[0].resume.as_deref(), Some(r#"Preset("review")"#));
+        });
+    }
+
+    #[test]
     fn model_picker_move_clamps_to_list() {
         crate::test_util::with_temp_home(|| {
             let (mut app, _rt) = app_with(vec![]);
@@ -339,7 +453,7 @@ mod tests {
             }
             assert_eq!(picker.rows.len(), 1);
             assert_eq!(
-                picker.selected_model(),
+                picker.selected_choice(),
                 Some((
                     crate::agent::DEFAULT_CLAUDE_MODELS[1].0,
                     Some(crate::agent::DEFAULT_CLAUDE_MODELS[1].1)
@@ -355,7 +469,7 @@ mod tests {
             }
             assert_eq!(picker.rows.len(), 1);
             assert_eq!(
-                picker.selected_model(),
+                picker.selected_choice(),
                 Some((
                     crate::agent::DEFAULT_CLAUDE_MODELS[2].0,
                     Some(crate::agent::DEFAULT_CLAUDE_MODELS[2].1)
@@ -405,7 +519,7 @@ mod tests {
         assert_eq!(picker.agent_id, "pi-codex");
         assert!(picker.filter.is_empty());
         assert_eq!(picker.rows.len(), 2);
-        assert_eq!(picker.selected_model(), Some(("GPT-5.6", Some("gpt-5.6"))));
+        assert_eq!(picker.selected_choice(), Some(("GPT-5.6", Some("gpt-5.6"))));
 
         picker.cycle_agent();
         assert_eq!(picker.agent_id, "claude");

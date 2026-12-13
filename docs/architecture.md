@@ -52,13 +52,13 @@ the TUI see each other's changes.
   tabs; `render_state` the layout the renderer writes back.
 - `ui/`: rendering. `render` in `mod.rs` is the entry; one module per tab,
   `popups/` for overlays, `status_bar` for the key hints.
-- `sessions/`: read-only discovery of Claude, Pi, Codex and `harness` CLI
+- `sessions/`: read-only discovery of Claude, Pi, Codex and `hal-code` CLI
   sessions.
   `scanner` merges them into `SessionInfo`s; `index` is the archive the
   session finder searches.
 - `conversation/`: transcript parsing. `classify` is the one session-state
   machine; each dialect (Claude, `pi/`, `codex/`) adapts to it through
-  `TranscriptDialect`. The `harness` CLI's dialect reads a whole-document
+  `TranscriptDialect`. The `hal-code` CLI's dialect reads a whole-document
   session file, and its state comes from the process's status file instead.
 - `tasks/`: the board. `store` owns each card's `state.json` and its lock;
   `status` holds the legal moves (`validate_status_transition`);

@@ -38,6 +38,8 @@ pub enum SessionTarget {
     /// Start a new session under an id chosen up front (`claude --session-id`),
     /// so the hub can attach state — a title — before the agent even starts.
     Fresh(String),
+    /// A fresh hal-code session with a named tool preset.
+    Preset(String),
 }
 
 pub fn spawn_agent_session(

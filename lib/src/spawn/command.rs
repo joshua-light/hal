@@ -57,17 +57,13 @@ pub(super) fn build_agent_command(
     }
     if let Some(effort) = configured.and_then(|a| a.effort.as_deref()) {
         match agent.kind {
-            AgentKind::Claude => {
+            AgentKind::Claude | AgentKind::Harness => {
                 cmd.push_str(" --effort ");
                 cmd.push_str(&shell_quote(effort));
             }
             AgentKind::Codex => {
                 cmd.push_str(" -c ");
                 cmd.push_str(&shell_quote(&format!("model_reasoning_effort={effort:?}")));
-            }
-            AgentKind::Harness => {
-                cmd.push_str(" --effort ");
-                cmd.push_str(&shell_quote(effort));
             }
             AgentKind::Pi => {}
         }
@@ -80,6 +76,9 @@ pub(super) fn build_agent_command(
                 cmd.push_str(&shell_quote(model));
             }
             match target {
+                Some(SessionTarget::Preset(_)) => {
+                    return Err(io::Error::other("presets require hal-code"));
+                }
                 Some(SessionTarget::Resume(sid)) => {
                     cmd.push_str(" --resume ");
                     cmd.push_str(&shell_quote(&sid));
@@ -132,6 +131,9 @@ pub(super) fn build_agent_command(
                 cmd.push_str(" --tools read,grep,find,ls");
             }
             match target {
+                Some(SessionTarget::Preset(_)) => {
+                    return Err(io::Error::other("presets require hal-code"));
+                }
                 Some(SessionTarget::Resume(sid)) => {
                     cmd.push_str(" --session ");
                     cmd.push_str(&shell_quote(&sid));
@@ -174,6 +176,9 @@ pub(super) fn build_agent_command(
             cmd.push(' ');
             cmd.push_str(CODEX_INLINE);
             match target {
+                Some(SessionTarget::Preset(_)) => {
+                    return Err(io::Error::other("presets require hal-code"));
+                }
                 Some(SessionTarget::Resume(sid)) => {
                     cmd.push_str(" resume ");
                     cmd.push_str(&shell_quote(&sid));
@@ -211,19 +216,23 @@ pub(super) fn build_agent_command(
                 cmd.push_str(&shell_quote(model));
             }
             match target {
+                Some(SessionTarget::Preset(preset)) => {
+                    cmd.push_str(" --preset ");
+                    cmd.push_str(&shell_quote(&preset));
+                }
                 Some(SessionTarget::Resume(sid)) => {
                     cmd.push_str(" --resume ");
                     cmd.push_str(&shell_quote(&sid));
                 }
                 Some(SessionTarget::ResumeFile(path)) => {
                     return Err(io::Error::other(format!(
-                        "harness backend resumes by session id, not file: {}",
+                        "hal-code backend resumes by session id, not file: {}",
                         path.display()
                     )));
                 }
                 Some(SessionTarget::Fresh(sid)) => {
                     return Err(io::Error::other(format!(
-                        "harness backend cannot start under a chosen session id: {}",
+                        "hal-code backend cannot start under a chosen session id: {}",
                         sid
                     )));
                 }
@@ -232,7 +241,7 @@ pub(super) fn build_agent_command(
             // Its only prompt flag, `-p`, runs one turn and exits.
             if initial_prompt.is_some() {
                 return Err(io::Error::other(
-                    "harness backend takes no opening prompt on its command line",
+                    "hal-code backend takes no opening prompt on its command line",
                 ));
             }
         }
@@ -359,7 +368,29 @@ mod tests {
         );
     }
 
-    // Harness reads a prompt only for a one-shot `-p` run. Refusing beats
+    #[test]
+    fn preset_is_one_argument_and_independent_of_the_model() {
+        let mut agent = harness_agent();
+        agent.command = "hal-code --provider codex".into();
+        let build = |agent: &AgentConfig| {
+            build_agent_command(
+                agent,
+                "hal-1-2",
+                Some(SessionTarget::Preset("team review".into())),
+                None,
+                Some("sol"),
+                false,
+            )
+        };
+        assert_eq!(
+            build(&agent).unwrap(),
+            "hal-code --provider codex --model 'sol' --preset 'team review'"
+        );
+        agent.kind = AgentKind::Codex;
+        assert!(build(&agent).is_err());
+    }
+
+    // hal-code reads a prompt only for a one-shot `-p` run. Refusing beats
     // starting a session that silently drops what it was opened to do.
     #[test]
     fn harness_command_refuses_what_the_cli_cannot_take() {

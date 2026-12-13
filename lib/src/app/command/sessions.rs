@@ -44,6 +44,8 @@ pub enum SessionsCommand {
     },
     /// `N` — model picker for a new session in the selected session's cwd.
     OpenModelPicker,
+    /// `P` — choose a preset for a new hal-code session.
+    OpenPresetPicker,
     /// `A` — choose the default agent used by subsequent new sessions.
     OpenAgentPicker,
     /// `R` — respawn the selected session on another subscription account,
@@ -123,6 +125,7 @@ impl App {
             }
             SpawnAgentHereWith { agent_id } => self.spawn_agent_here(agent_id.to_string()),
             OpenModelPicker => self.enter_model_picker(),
+            OpenPresetPicker => self.enter_preset_picker(),
             OpenAgentPicker => self.enter_agent_picker(),
             OpenRespawnPicker => {
                 if !self.enter_respawn_picker() {
@@ -297,12 +300,13 @@ impl App {
     /// `n`: fresh session using the current default agent in the selected
     /// session's cwd, with the spawn watchdog armed.
     fn spawn_agent_here(&mut self, agent_id: String) {
-        let Some(sess) = self.selected_session_info().cloned() else {
+        let Some(cwd) = self.default_spawn_cwd() else {
+            self.set_status("no cwd to spawn in".into());
             return;
         };
         let status = match self
             .runtime
-            .spawn_session(&agent_id, &sess.cwd, None, None, None, false)
+            .spawn_session(&agent_id, &cwd, None, None, None, false)
         {
             Ok(name) => {
                 let label = config::get()
@@ -310,7 +314,7 @@ impl App {
                     .map(|agent| agent.display_label())
                     .unwrap_or_else(|| agent_id.clone());
                 let status = format!("started {} [{}]", label, name);
-                self.watch_spawn(name, agent_id, sess.cwd.clone());
+                self.watch_spawn(name, agent_id, cwd);
                 status
             }
             Err(e) => format!("spawn failed: {}", e),

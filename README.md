@@ -1,7 +1,7 @@
 # hal
 
 An AI-first personal task board in the terminal. hal hands your tasks to
-coding agents, and finds every Claude Code, Pi and Codex session on your
+coding agents, and finds every Claude Code, Pi, Codex and hal-code session on your
 machine to show them in one grid, with each session's state, running tool,
 context use and a live transcript tail.
 
@@ -47,7 +47,7 @@ hal also has JSON CLI verbs (`board`, `open`, `agent`, `build`, `resource`,
 |---|---|---|
 | Rust | 1.88+ | 1.88+ |
 | Multiplexer | [`tmux`](https://github.com/tmux/tmux) on `PATH` | [`psmux`](https://github.com/psmux/psmux), with its `tmux.exe` on `PATH` |
-| Agents | any of `claude`, `pi`, `codex` on `PATH` | `claude.exe` on `PATH` |
+| Agents | any of `claude`, `pi`, `codex`, `hal-code` on `PATH` | `claude.exe` on `PATH` |
 | Launch command | `hal-new` in your interactive shell | `hal-new` in PowerShell `$PROFILE` |
 | Font | a Nerd Font, for the state glyphs | a Nerd Font |
 | Terminal (optional) | `$TERMINAL`, else `kitty`, `foot`, `alacritty`, `wezterm` or `ghostty`, to reattach a detached session in a new window | not used |

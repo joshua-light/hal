@@ -260,8 +260,8 @@ impl SessionInfo {
         if self.agent_id == "pi" {
             return "Pi".into();
         }
-        if self.agent_id == "harness" {
-            return "Harness".into();
+        if self.kind == SessionKind::Agent(AgentKind::Harness) {
+            return self.agent_id.clone();
         }
         if self.kind == SessionKind::Agent(AgentKind::Codex) {
             return if self.agent_id == "codex" {

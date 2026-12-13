@@ -132,6 +132,8 @@ pub struct ConfiguredAgent {
     pub command: String,
     pub use_bridge: bool,
     pub models: Vec<ConfiguredModel>,
+    /// Names offered for a fresh hal-code session, in picker order.
+    pub presets: Vec<String>,
     /// Single character that, on the Sessions grid, spawns this agent in the
     /// selected session's cwd — a fixed-agent twin of `n`. Shadows any
     /// built-in Sessions-tab key it collides with.
@@ -147,6 +149,7 @@ impl Default for ConfiguredAgent {
             command: DEFAULT_LAUNCH_COMMAND.into(),
             use_bridge: false,
             models: Vec::new(),
+            presets: Vec::new(),
             hotkey: None,
         }
     }

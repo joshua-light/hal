@@ -34,13 +34,14 @@ a table here already uses that name.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `kind` | `"claude"` | Backend: `claude`, `pi`, `codex` or `harness`. |
+| `kind` | `"claude"` | Backend: `claude`, `pi`, `codex` or `hal-code`. |
 | `command` | `"hal-new"` | Shell command that starts the agent. hal appends model, resume and prompt arguments, so keep `--model`/`-m`/`resume` out of it. |
 | `use_bridge` | `false` | Pi only: load hal's heartbeat extension, so the hub sees the session's live state. |
 | `models` | `[]` | Model-picker entries (`N`). Each is an id string or `{ label, id }`. Empty on a `claude` agent means the three built-in Claude models; on others, the command's own default. |
+| `presets` | `["default", "coding"]` | Ordered preset names for hal-code in the Sessions preset picker (`P`). |
 | `hotkey` | none | One character that spawns this agent in the selected session's folder on the Sessions tab. Shadows the built-in key it collides with. Malformed or duplicate hotkeys are dropped with a log warning. |
 | `account` | none | A `resources.toml` account to run under. Spawning fails when the account does not exist or has another provider. |
-| `effort` | none | Reasoning effort: `--effort` for Claude and harness, `-c model_reasoning_effort=` for Codex, ignored for Pi. |
+| `effort` | none | Reasoning effort: `--effort` for Claude and hal-code, `-c model_reasoning_effort=` for Codex, ignored for Pi. |
 
 ```toml
 [agents.codex]
@@ -50,16 +51,26 @@ models = [{ label = "GPT 5.6 Sol", id = "gpt-5.6-sol" }]
 hotkey = "C"
 ```
 
-`kind = "harness"` runs the `harness` CLI, a minimal coding agent; it is not
-hal's own persistent agents. hal reads the status file each running harness
-keeps, so a build of harness that predates that file gets no card.
+[hal-code](https://github.com/joshua-light/hal-code) supports interactive sessions, saved
+transcripts and live status. The old kind `harness` and executable name still work.
+A custom build should be installed as `hal-code` for process discovery.
 
 ```toml
-[agents.harness]
-kind = "harness"
-command = "harness"
-hotkey = "m"
+[agents.hal-code]
+kind = "hal-code"
+command = "hal-code --provider codex"
+hotkey = "h"
+presets = ["default", "coding"]
+
+[keymap.sessions]
+handoff = "y"
 ```
+
+Here `h` starts the agent directly. Press `P` to filter presets and Enter to start with
+`--preset NAME`. Tab switches between configured hal-code agents. The choice applies to
+this launch. Run `hal-code config` to see the available definitions before adding custom
+names. To make hal-code the default for new sessions, set `default_session_agent = "hal-code"`
+in `[projects]`.
 
 ## `[projects]`
 

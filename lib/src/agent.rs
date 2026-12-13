@@ -14,10 +14,11 @@ pub enum AgentKind {
     /// it has no live status file, so liveness comes from a process scan (see
     /// [`crate::sessions::codex`]).
     Codex,
-    /// The `harness` CLI, a minimal coding agent (not hal's persistent-agent
+    /// The `hal-code` CLI, a minimal coding agent (not hal's persistent-agent
     /// harness, [`crate::harness`]). It saves each session as one JSON
     /// document and keeps a status file per running process, so discovery
     /// reads both (see [`crate::sessions::harness`]).
+    #[serde(rename = "hal-code", alias = "harness")]
     Harness,
 }
 
@@ -27,7 +28,7 @@ impl AgentKind {
             AgentKind::Claude => "Claude",
             AgentKind::Pi => "Pi",
             AgentKind::Codex => "Codex",
-            AgentKind::Harness => "Harness",
+            AgentKind::Harness => "hal-code",
         }
     }
 
@@ -86,8 +87,8 @@ impl AgentConfig {
         if self.id == "pi" {
             return "Pi".into();
         }
-        if self.id == "harness" {
-            return "Harness".into();
+        if self.kind == AgentKind::Harness {
+            return self.id.clone();
         }
         if self.kind == AgentKind::Codex {
             return if self.id == "codex" {

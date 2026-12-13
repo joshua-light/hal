@@ -42,6 +42,7 @@ impl Action for Command {
                 S::OpenRespawnPicker => "respawn",
                 S::OpenAgentPicker => "default_agent",
                 S::OpenModelPicker => "new_with_model",
+                S::OpenPresetPicker => "new_with_preset",
                 S::OpenPlacesPicker => "new_in",
                 S::OpenDetailPopup => "info",
                 S::AckSelected => "ack",

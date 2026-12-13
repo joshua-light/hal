@@ -29,7 +29,11 @@ pub(crate) fn render_model_picker(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(Clear, popup);
 
     let block = popup_block(Span::styled(
-        " New session — pick model / agent ",
+        if picker.is_preset_picker() {
+            " New session — pick preset "
+        } else {
+            " New session — pick model / agent "
+        },
         Style::default()
             .fg(Color::White)
             .add_modifier(Modifier::BOLD),

@@ -111,7 +111,7 @@ pub fn is_agent_process(kind: AgentKind, pid: u32) -> bool {
         }
         // Only a pid a harness status file names is ever asked about, so the
         // name alone tells a live harness from a pid the system reused.
-        AgentKind::Harness => Process::name(pid) == "harness",
+        AgentKind::Harness => matches!(Process::name(pid).as_str(), "hal-code" | "harness"),
     }
 }
 
