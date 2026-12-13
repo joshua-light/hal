@@ -5,7 +5,7 @@
 //! [`read`] returns the document as the single entry the `extract_*`
 //! functions take, and [`digest`] caches what a card shows of it. Session
 //! state is not derived here: a running harness reports its own in a status
-//! file (see [`crate::sessions::harness`]).
+//! file (see [`crate::sessions::hal_code`]).
 
 use crate::conversation::render::truncate_plain;
 use crate::conversation::{NO_TEXT_CONTENT, TOOL_MARKER_PREFIX};

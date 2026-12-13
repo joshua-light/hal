@@ -139,7 +139,7 @@ cover the runtime.
 - **An agent backend.** Add an `AgentKind` variant, teach
   `spawn::command::build_agent_command` its command line, add a scanner in
   `sessions/` and a dialect in `conversation/`. The compiler lists the
-  remaining `match`es; `sessions::harness` is the smallest backend to copy.
+  remaining `match`es; `sessions::hal_code` is the smallest backend to copy.
 - **A persistent-agent action.** Put it in `harness/` taking the agent dir,
   writing through `update_state`, so the supervisor and the CLI share it.
   Add a `HarnessCommand` for the key and an arm in `bin/src/cli/agent.rs`.

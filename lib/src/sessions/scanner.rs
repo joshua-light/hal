@@ -6,7 +6,7 @@ use crate::config;
 use crate::conversation;
 use crate::models::{SessionDetail, SessionInfo, SessionKind, SessionState};
 use crate::platform::process::{Process, ProcessInfo};
-use crate::sessions::{claude, codex, harness, pi, terminal};
+use crate::sessions::{claude, codex, hal_code, pi, terminal};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -60,12 +60,12 @@ pub fn scan_sessions() -> Vec<SessionInfo> {
         sessions.extend(codex::scan(&codex_agents, &titles));
     }
     if enabled.contains(&AgentKind::Harness) {
-        let harness_agents: Vec<_> = config::get()
+        let hal_code_agents: Vec<_> = config::get()
             .resolved_agents()
             .into_values()
             .filter(|a| a.kind == AgentKind::Harness)
             .collect();
-        sessions.extend(harness::scan(&harness_agents, &titles));
+        sessions.extend(hal_code::scan(&hal_code_agents, &titles));
     }
     sessions.extend(terminal::scan(&titles));
 
@@ -78,7 +78,7 @@ pub fn scan_sessions() -> Vec<SessionInfo> {
         .filter_map(|s| s.jsonl_path.clone())
         .collect();
     crate::conversation::tool_count::retain_cached(&live_paths);
-    harness::retain_cached(&live_paths);
+    hal_code::retain_cached(&live_paths);
 
     crate::resources::label_sessions(&mut sessions);
     crate::resources::name_worker_sessions(&mut sessions);
@@ -88,7 +88,7 @@ pub fn scan_sessions() -> Vec<SessionInfo> {
 
 /// True if `pid` is still a live process of `kind`. The liveness rule is
 /// per-backend: Claude's `is_pid_alive` also demands a real parent, but Pi,
-/// Codex and harness children legitimately reparent to init, so they need
+/// Codex and hal-code children legitimately reparent to init, so they need
 /// only "alive and still that agent's process". A terminal's pid is its pane's shell, which
 /// is any process at all.
 fn session_pid_alive(kind: SessionKind, pid: u32) -> bool {

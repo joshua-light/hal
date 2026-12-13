@@ -17,7 +17,7 @@ pub enum AgentKind {
     /// The `hal-code` CLI, a minimal coding agent (not hal's persistent-agent
     /// harness, [`crate::harness`]). It saves each session as one JSON
     /// document and keeps a status file per running process, so discovery
-    /// reads both (see [`crate::sessions::harness`]).
+    /// reads both (see [`crate::sessions::hal_code`]).
     #[serde(rename = "hal-code", alias = "harness")]
     Harness,
 }

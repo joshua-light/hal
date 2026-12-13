@@ -17,7 +17,7 @@ use crate::conversation;
 use crate::resources;
 use crate::sessions::codex;
 use crate::sessions::common::project_name;
-use crate::sessions::harness;
+use crate::sessions::hal_code;
 use crate::sessions::pi;
 use crate::sessions::scanner;
 use crate::title;
@@ -61,7 +61,7 @@ pub fn scan() -> Vec<IndexedSession> {
         out.extend(scan_codex(&titles, &accounts));
     }
     if enabled.contains(&AgentKind::Harness) {
-        out.extend(scan_harness(&titles));
+        out.extend(scan_hal_code(&titles));
     }
     out.sort_by(|a, b| {
         b.mtime_ms
@@ -222,14 +222,14 @@ fn scan_codex(titles: &HashMap<String, String>, accounts: &Accounts) -> Vec<Inde
     out
 }
 
-/// Every saved harness session. Each file is parsed whole: a session is one
+/// Every saved hal-code session. Each file is parsed whole: a session is one
 /// JSON document, with no head to read alone.
-fn scan_harness(titles: &HashMap<String, String>) -> Vec<IndexedSession> {
+fn scan_hal_code(titles: &HashMap<String, String>) -> Vec<IndexedSession> {
     let Some(agent_id) = agent_id_for(AgentKind::Harness) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for (path, _) in harness::session_files() {
+    for (path, _) in hal_code::session_files() {
         let Some(saved) = conversation::harness::read_digest(&path) else {
             continue;
         };

@@ -1,13 +1,13 @@
-//! Discovery of `harness` CLI sessions (the coding agent, not hal's
+//! Discovery of `hal-code` CLI sessions (the coding agent, not hal's
 //! persistent-agent harness in [`crate::harness`]).
 //!
-//! A running harness keeps a status file, `<data dir>/harness/live/<pid>.json`,
+//! A running hal-code keeps a status file, `~/.hal-code/live/<pid>.json`,
 //! naming its session, cwd and state, and rewrites it at every change. So a
 //! live card needs no guessing: the file gives the pid, the pid gives the
-//! pane, and the session id gives the transcript. Harness removes the file
+//! pane, and the session id gives the transcript. hal-code removes the file
 //! when it exits; one a crash left behind fails the process check.
 //!
-//! Saved sessions are `<data dir>/harness/sessions/<id>.json`, written at the
+//! Saved sessions are `~/.hal-code/sessions/<id>.json`, written at the
 //! end of each turn. A first turn has none yet, so its card is built from the
 //! status file alone. Recent sessions no process holds are listed Inactive.
 
@@ -119,7 +119,7 @@ fn git_branch(cwd: &str) -> Option<String> {
     Some(head.trim().strip_prefix("ref: refs/heads/")?.to_string())
 }
 
-/// The card of a running harness: the status file's word on what is
+/// The card of a running hal-code: the status file's word on what is
 /// happening now, the saved session's on what came before.
 fn live_card(agent_id: &str, live: Live, tmux_session: Option<String>) -> SessionInfo {
     let path = paths::harness_sessions_dir().map(|d| d.join(format!("{}.json", live.session)));
@@ -200,7 +200,7 @@ fn inactive_card(agent_id: &str, path: PathBuf, saved: Digest) -> SessionInfo {
     }
 }
 
-/// One live process per session. `harness --resume` twice puts two processes
+/// One live process per session. `hal-code --resume` twice puts two processes
 /// on one session; the higher pid keeps the card, a choice that does not
 /// flip between ticks the way "latest written" would.
 fn one_per_session(live: Vec<Live>) -> Vec<Live> {
@@ -310,6 +310,23 @@ mod tests {
             out = Some(f(&dirs::home_dir().unwrap()));
         });
         out.unwrap()
+    }
+
+    #[test]
+    fn prefer_hal_code_for_live_and_saved_sessions_with_legacy_fallback() {
+        with_temp_home(|home| {
+            let legacy = dirs::data_dir().unwrap().join("harness");
+            fs::create_dir_all(&legacy).unwrap();
+            assert_eq!(paths::harness_home(), Some(legacy));
+
+            let current = home.join(".hal-code");
+            fs::create_dir_all(&current).unwrap();
+            assert_eq!(paths::harness_live_dir(), Some(current.join("live")));
+            assert_eq!(
+                paths::harness_sessions_dir(),
+                Some(current.join("sessions"))
+            );
+        });
     }
 
     fn save(id: &str, cwd: &str) -> PathBuf {

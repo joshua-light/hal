@@ -127,10 +127,17 @@ pub fn codex_sessions_dir() -> Option<PathBuf> {
     codex_home().map(|h| h.join("sessions"))
 }
 
-/// The `harness` CLI's data directory (`~/.local/share/harness` on Linux):
-/// the platform data dir, which is where harness itself looks.
+/// hal-code moved its live status and transcripts together. Fall back to
+/// the legacy data directory for users still running harness.
 pub fn harness_home() -> Option<PathBuf> {
-    dirs::data_dir().map(|d| d.join("harness"))
+    let home = dirs::home_dir().map(|h| h.join(".hal-code"));
+    if home.as_ref().is_some_and(|h| h.is_dir()) {
+        return home;
+    }
+    dirs::data_dir()
+        .map(|d| d.join("harness"))
+        .filter(|d| d.is_dir())
+        .or(home)
 }
 
 /// One `<session id>.json` per saved harness session.
