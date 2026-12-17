@@ -233,6 +233,30 @@ hotkey, `Ctrl+P`, `M` — opens with that reply typed into its input as
 fresh session that continues where the old one stopped, without compacting.
 `h` on the marked session drops the mark.
 
+## When tmux stops
+
+Every session hal starts lives in a detached tmux session, so it outlives
+hal and its terminal. When the tmux server itself stops (a crash, a
+`tmux kill-server`, a reboot), hal starts its sessions again, the way an OS
+reopens its apps after a reboot.
+
+hal keeps a roster of the sessions it hosts in `~/.hal/roster.json`, with
+the tmux server each one ran on. A session gone from a server that still
+runs ended there (`/exit`, a removed card, a finished task), and hal lets it
+go. A session whose server is gone was lost, and hal resumes it in the same
+folder on the same agent. A session that was in the middle of a turn is
+also told to continue; hal-code, which takes no opening prompt, is only
+resumed. A terminal comes back as a new shell in the same folder. An agent
+with no transcript yet has nothing to resume and stays closed.
+
+For that rule to hold, hal sets the tmux server option `exit-empty off`:
+the server keeps running when its last session ends. hal restarts lost
+sessions at startup and every 10 s while it runs. A session that fails to
+start three times is dropped. Each hal instance resumes only the Claude
+sessions of its own `--claude-config-dir`. The resource broker brings its
+task workers back by the same rule (see
+[resource-management.md](resource-management.md)).
+
 ## Moving a session to another account
 
 `R` on the Sessions tab continues a session on another subscription account,

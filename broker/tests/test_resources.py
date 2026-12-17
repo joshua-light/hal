@@ -47,9 +47,10 @@ class ResourceTests(unittest.TestCase):
         with patch.object(broker, 'launch'), patch.object(broker, 'bind_board'):
             return broker.start_worker(args, self.cfg, self.usage)
 
-    def supervise(self, tmux_alive=False):
+    def supervise(self, tmux_alive=False, server=None):
         with patch.object(broker, 'launch'), patch.object(broker, 'bind_board'), \
                 patch.object(broker, 'tmux_exists', return_value=tmux_alive), \
+                patch.object(broker, 'tmux_server', return_value=server), \
                 patch.object(broker, 'run', return_value=type('done', (), {'returncode': 0, 'stdout': ''})()):
             return {w['id']: w for w in broker.supervise(self.cfg, self.usage)}
 
@@ -517,7 +518,8 @@ PROJECT="keep-project"
             broker.launch(worker, self.cfg)
         provider = self.cfg['accounts'][worker['account']]['provider']
         verbs = [argv[1] if argv[0] == 'tmux' else argv[2] for argv in order]
-        self.assertEqual(verbs, ['_name', 'new-session'] if provider == 'claude' else ['new-session'])
+        launched = ['new-session', 'set-option']
+        self.assertEqual(verbs, ['_name', *launched] if provider == 'claude' else launched)
         if provider == 'claude':
             self.assertEqual(json.loads(order[0][3])['session_id'], worker['session_id'])
 
@@ -531,8 +533,19 @@ PROJECT="keep-project"
         with patch.object(broker, 'tmux_exists', return_value=False), patch.object(broker, 'name_session'), \
                 patch.object(broker, 'run', side_effect=lambda argv, **_: launched.append(argv) or done):
             broker.launch(worker, self.cfg)
-        argv = launched[-1]
+        argv = next(a for a in launched if a[1] == 'new-session')
         self.assertIn('DISABLE_AUTO_UPDATE=true', argv[:argv.index('-lic')])
+
+    # A server that runs on empty is gone only when something took it down,
+    # so a worker's session gone from a live server ended there.
+    def test_a_launch_keeps_the_server_running_when_its_last_session_ends(self):
+        worker = self.start()
+        launched = []
+        done = type('done', (), {'returncode': 0, 'stdout': ''})()
+        with patch.object(broker, 'tmux_exists', return_value=False), patch.object(broker, 'name_session'), \
+                patch.object(broker, 'run', side_effect=lambda argv, **_: launched.append(argv) or done):
+            broker.launch(worker, self.cfg)
+        self.assertIn(['tmux', 'set-option', '-s', 'exit-empty', 'off'], launched)
 
     def test_hook_records_the_transcript_and_blocks_nothing(self):
         worker = self.start()
@@ -620,6 +633,30 @@ PROJECT="keep-project"
         self.assertEqual(command[command.index('--session-id') + 1], second['session_id'])
         self.assertIn(str(rollout), command[-1])
         self.assertFalse((Path(successor['home']) / 'projects').exists(), 'nothing is copied into the Claude home')
+
+    def test_a_worker_lost_with_its_server_continues_from_its_transcript(self):
+        worker = self.start()
+        transcript = self.directory / 'transcript.jsonl'
+        transcript.write_text('{"type":"assistant"}\n')
+        db = broker.state()
+        db['workers'][worker['id']].update(status='running', server='7 100', transcript_path=str(transcript))
+        broker.save(db)
+        after = self.supervise(server='8 200')[worker['id']]
+        self.assertEqual(after['status'], 'starting')
+        self.assertEqual(after['generation'], 2)
+        self.assertEqual(after['previous_transcript'], str(transcript))
+        self.assertIn('server_lost', [e['event'] for e in after['events']])
+        self.assertNotIn(worker['pool'], broker.state()['cooldowns'], 'a lost server is no quota event')
+        self.cfg['accounts'][after['account']]['home'] = str(self.directory / 'homes' / after['account'])
+        command, _ = broker.execution(after, self.cfg)
+        self.assertIn('stopped when the tmux server that hosted it stopped', command[-1])
+
+    def test_a_worker_gone_from_a_live_server_is_blocked(self):
+        worker = self.start()
+        db = broker.state()
+        db['workers'][worker['id']].update(status='running', server='7 100')
+        broker.save(db)
+        self.assertEqual(self.supervise(server='7 100')[worker['id']]['status'], 'blocked')
 
     def test_a_generation_that_wrote_nothing_passes_on_the_transcript_it_was_handed(self):
         worker = self.start()

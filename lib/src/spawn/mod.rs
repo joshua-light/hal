@@ -9,6 +9,7 @@
 
 use crate::agent::AgentKind;
 use crate::config;
+use crate::models::{SessionInfo, SessionKind};
 use crate::platform::mux;
 #[cfg(not(windows))]
 use crate::platform::paths;
@@ -17,6 +18,7 @@ use crate::platform::terminal;
 use command::build_agent_command;
 #[cfg(not(windows))]
 use log::info;
+use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::PathBuf;
 #[cfg(not(windows))]
@@ -26,9 +28,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod command;
 mod trust;
 
-#[derive(Clone, Debug)]
 /// Which session a spawned agent process is: an existing one to continue, or
 /// a new one the hub has already given an id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SessionTarget {
     /// Continue an existing session by id (`claude --resume`, `codex resume`,
     /// `pi --session`).
@@ -42,6 +45,19 @@ pub enum SessionTarget {
     Preset(String),
 }
 
+impl SessionTarget {
+    /// How `session` continues where it stopped: by its id, or a Pi session
+    /// by its transcript. `None` for a terminal, which has nothing to
+    /// continue, and for a Pi session with no transcript on disk.
+    pub fn resuming(session: &SessionInfo) -> Option<Self> {
+        match session.kind {
+            SessionKind::Agent(AgentKind::Pi) => session.jsonl_path.clone().map(Self::ResumeFile),
+            SessionKind::Agent(_) => Some(Self::Resume(session.session_id.clone())),
+            SessionKind::Terminal => None,
+        }
+    }
+}
+
 pub fn spawn_agent_session(
     agent_id: &str,
     cwd: &str,
@@ -53,7 +69,7 @@ pub fn spawn_agent_session(
     let agent = config::get()
         .agent(agent_id)
         .ok_or_else(|| io::Error::other(format!("unknown agent id: {}", agent_id)))?;
-    let name = unique_session_name("hal");
+    let name = unique_session_name(SESSION_PREFIX);
     let cmd = build_agent_command(&agent, &name, target, initial_prompt, model, readonly_tools)?;
     if agent.kind == AgentKind::Claude {
         trust::ensure_trusted_for(&agent.id, cwd)?;
@@ -243,6 +259,18 @@ pub fn attach_tmux_session(_tmux_name: &str, _cwd: &str) -> io::Result<String> {
     Err(io::Error::other(
         "attach_tmux_session: not implemented on Windows (embed via TmuxPaneView instead)",
     ))
+}
+
+/// Stem of every tmux session hal spawns: agents (`hal-<pid>-<nanos>`) and
+/// terminals ([`crate::sessions::terminal::TMUX_PREFIX`]).
+const SESSION_PREFIX: &str = "hal";
+
+/// Whether hal spawned the tmux session `tmux`. The resource broker's
+/// workers (`halr-…`) are the broker's, and a session the user made is the
+/// user's.
+pub fn is_hal_session(tmux: &str) -> bool {
+    tmux.strip_prefix(SESSION_PREFIX)
+        .is_some_and(|rest| rest.starts_with('-'))
 }
 
 fn unique_session_name(prefix: &str) -> String {

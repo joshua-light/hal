@@ -2,9 +2,10 @@
 //! on the tokio blocking pool and reports back as a [`ScanMsg`].
 
 use crate::scan_msg::ScanMsg;
+use hal_lib::agent_runtime::SystemAgentRuntime;
 use hal_lib::inbox::{Act, Source};
 use hal_lib::sessions::{count, scanner, watcher};
-use hal_lib::{config, harness, metrics, models, send, spend, usage};
+use hal_lib::{config, harness, metrics, models, roster, send, spend, usage};
 use std::io;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -188,10 +189,13 @@ pub(crate) fn spawn_session_scanner(
         fallback.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut full_reconcile = tokio::time::interval(Duration::from_secs(10));
         full_reconcile.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        // Consume the full interval's immediate tick; the fallback branch owns
-        // the startup scan, then full missed-event recovery runs every 10s.
+        // Consume the full interval's immediate tick: the startup scan below
+        // stands in for it, then full missed-event recovery runs every 10s.
         full_reconcile.tick().await;
         let mut latest_sessions: Vec<models::SessionInfo> = Vec::new();
+        if !roster_scan(&session_scan_tx, &mut latest_sessions).await {
+            return;
+        }
 
         loop {
             tokio::select! {
@@ -209,7 +213,7 @@ pub(crate) fn spawn_session_scanner(
                     }
                 }
                 _ = full_reconcile.tick() => {
-                    if !full_scan(&session_scan_tx, &mut latest_sessions).await {
+                    if !roster_scan(&session_scan_tx, &mut latest_sessions).await {
                         break;
                     }
                 }
@@ -244,6 +248,34 @@ async fn full_scan(tx: &mpsc::Sender<ScanMsg>, latest: &mut Vec<models::SessionI
         .await
         .unwrap_or_default();
     *latest = sessions.clone();
+    publish(tx, ScanMsg::SessionList(sessions)).await
+}
+
+/// [`full_scan`] that also keeps the roster: it takes in the hosted sessions
+/// the scan saw, and starts again every session lost with its tmux server
+/// (see [`roster::round`]). Runs at startup and on the 10 s reconcile, not on
+/// every file event: a round asks tmux twice and locks `~/.hal/roster.json`.
+async fn roster_scan(tx: &mpsc::Sender<ScanMsg>, latest: &mut Vec<models::SessionInfo>) -> bool {
+    let (sessions, report) = tokio::task::spawn_blocking(|| {
+        let before = roster::Census::take().ok().flatten().map(|c| c.server);
+        let sessions = scanner::scan_sessions();
+        let report = match roster::round(before, &sessions, &SystemAgentRuntime) {
+            Ok(revivals) => roster::report(&revivals),
+            Err(e) => {
+                log::warn!("roster: {e}");
+                None
+            }
+        };
+        (sessions, report)
+    })
+    .await
+    .unwrap_or_default();
+    *latest = sessions.clone();
+    if let Some(line) = report {
+        if !publish(tx, ScanMsg::Status(line)).await {
+            return false;
+        }
+    }
     publish(tx, ScanMsg::SessionList(sessions)).await
 }
 

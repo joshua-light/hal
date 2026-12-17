@@ -175,6 +175,41 @@ pub fn list_panes_as(format: &str) -> Vec<String> {
         .collect()
 }
 
+/// Every session the server hosts, one line each in tmux `format`, or `None`
+/// when no server runs. Unlike [`list_panes_as`], a failed query is an error
+/// and not an empty list: a caller that acts on "nothing runs" must not take
+/// "can't tell" for it.
+pub fn list_sessions_as(format: &str) -> io::Result<Option<Vec<String>>> {
+    let lines = query(&["list-sessions", "-F", format])?;
+    Ok(lines.map(|out| out.lines().map(str::to_string).collect()))
+}
+
+/// The server's own `format` (`#{pid}`), or `None` when no server runs.
+/// Answers for a server with no sessions too, which `list-sessions` can't.
+pub fn server_as(format: &str) -> io::Result<Option<String>> {
+    let line = query(&["display-message", "-p", format])?;
+    Ok(line.map(|out| out.trim().to_string()))
+}
+
+/// Run a query against the server: its stdout, or `None` when no server
+/// runs (tmux says "no server running", or can't connect to the socket).
+fn query(args: &[&str]) -> io::Result<Option<String>> {
+    let out = Command::new(MUX_BIN).args(args).output()?;
+    if out.status.success() {
+        return Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()));
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    if stderr.contains("no server running") || stderr.contains("error connecting to") {
+        return Ok(None);
+    }
+    Err(io::Error::other(format!(
+        "{} {} failed: {}",
+        MUX_BIN,
+        args[0],
+        stderr.trim()
+    )))
+}
+
 /// Attached-client pids for `session`. Empty on Windows: psmux ignores
 /// `list-clients -F`, so we can't recover structured client info — focus
 /// and close paths no-op there, since the TUI embeds sessions via
@@ -271,6 +306,21 @@ pub fn paste_buffer(session: &str, text: &str) -> io::Result<()> {
 pub fn configure_server() {
     configure_clipboard();
     configure_extended_keys();
+    configure_exit_empty();
+}
+
+/// Keep the server running after its last session ends (`exit-empty off`;
+/// tmux exits by default). A server that runs on empty is gone only when
+/// something took it down — a crash, a `kill-server`, a reboot — and that is
+/// the rule [`crate::roster`] reads to tell a lost session from one that
+/// ended: without it, closing the last session would look like losing it.
+fn configure_exit_empty() {
+    if let Err(e) = run(
+        &["set-option", "-s", "exit-empty", "off"],
+        "set-option exit-empty",
+    ) {
+        warn!("configure_exit_empty: {}", e);
+    }
 }
 
 /// Let modified keys that have no legacy encoding reach the panes, and

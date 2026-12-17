@@ -137,7 +137,12 @@ by hand.
 
 Defaults: warn the worker at 80%, start nothing new on an account at 85%,
 replace at 95%. An unexplained exit marks the worker `blocked` rather than
-retrying: inspect it, then `retry`. `max_attempts` bounds relaunches.
+retrying: inspect it, then `retry`. A worker whose tmux server is gone (a
+crash, a `kill-server`, a reboot) did not exit: it continues from its
+transcript on the next pass, as after a dry account, and its opening prompt
+says why. Each worker records the server it runs on, and every launch sets
+`exit-empty off`, so a session gone from a live server is always an exit.
+`max_attempts` bounds relaunches.
 
 ## Account health
 

@@ -45,6 +45,8 @@ pub(crate) enum ScanMsg {
     DispatchResult {
         ok: Result<String, String>,
     },
+    /// A line for the status bar from a worker with nothing else to change.
+    Status(String),
 }
 
 /// Apply one drained [`ScanMsg`] to `app`. A `SessionList` also queues
@@ -126,6 +128,7 @@ pub(crate) fn apply_scan_msg(app: &mut App, msg: ScanMsg, titles: &Titles) -> bo
             // status line; either way it goes straight to the bar.
             app.set_status(ok.unwrap_or_else(|e| e));
         }
+        ScanMsg::Status(line) => app.set_status(line),
     }
     true
 }

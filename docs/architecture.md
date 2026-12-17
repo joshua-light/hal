@@ -66,6 +66,9 @@ the TUI see each other's changes.
 - `ops/`: compound task and deep-link operations shared by the CLI and the
   TUI. Typed input, typed outcome, `OpError` for failures.
 - `link/`: parses `hal://` URLs and renders their prompts. Pure.
+- `roster/`: the sessions hal hosts and the tmux server each runs on, so
+  a session lost with its server starts again. The scanner worker runs a
+  round at startup and on every 10 s reconcile.
 - `harness/`: persistent agents: spec, triggers, supervisor, one tick,
   state and notes.
 - `metrics/`: cost and token analysis over every transcript.
@@ -104,6 +107,7 @@ cover the runtime.
 | Config | `~/.hal/config.toml` | `config` |
 | Task cards | `~/.hal/tasks/<id>/state.json`, `board.json`, `tasks-archive-v2.json` | `tasks` |
 | Session-to-task links | `~/.hal/session-tasks.json` | `tasks::session_links` |
+| Hosted sessions | `~/.hal/roster.json` | `roster` |
 | Acks, holds, bookmarks | `~/.hal/acks.json`, `holds.json`, `bookmarks.json` | `acks`, `holds`, `bookmarks` |
 | Usage readings | `~/.hal/usage.json` | `usage` |
 | This week's spend | `~/.hal/spend.json` | `spend` |

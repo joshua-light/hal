@@ -28,6 +28,7 @@ pub mod persist;
 pub mod platform;
 pub mod resources;
 pub mod respawn;
+pub mod roster;
 pub mod send;
 pub mod sessions;
 pub mod spawn;

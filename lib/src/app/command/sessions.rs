@@ -1,9 +1,7 @@
 use super::Effect;
-use crate::agent::AgentKind;
 use crate::app::{App, RenameSubmit, SessionsLayout};
 use crate::config;
 use crate::keymap::{self, FolderKey};
-use crate::models::SessionKind;
 use crate::{models, spawn, title};
 
 /// Sessions-tab commands.
@@ -234,21 +232,7 @@ impl App {
                     return vec![Effect::OpenTmuxPane { tmux }];
                 }
             }
-            let resume = match session.kind {
-                // Claude, Codex and harness resume by session id (`codex
-                // resume <uuid>`, `harness --resume <uuid>`); Pi resumes by
-                // transcript file path. A closed terminal has nothing to
-                // resume.
-                SessionKind::Agent(AgentKind::Claude | AgentKind::Codex | AgentKind::Harness) => {
-                    Some(spawn::SessionTarget::Resume(session.session_id.clone()))
-                }
-                SessionKind::Agent(AgentKind::Pi) => session
-                    .jsonl_path
-                    .clone()
-                    .map(spawn::SessionTarget::ResumeFile),
-                SessionKind::Terminal => None,
-            };
-            let status = match resume {
+            let status = match spawn::SessionTarget::resuming(&session) {
                 Some(target) => match self.runtime.spawn_session(
                     &session.agent_id,
                     &session.cwd,
@@ -326,9 +310,10 @@ impl App {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use crate::agent::AgentKind;
     use crate::app::test_support::{app_with, session, status};
     use crate::app::Command;
-    use crate::models::{SessionInfo, SessionState};
+    use crate::models::{SessionInfo, SessionKind, SessionState};
 
     #[test]
     fn focus_inactive_claude_resumes_by_session_id() {

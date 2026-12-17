@@ -755,6 +755,18 @@ def tmux_exists(name):
     return run(['tmux', 'has-session', '-t', '=' + name]).returncode == 0
 
 
+def tmux_server():
+    """One life of the running tmux server, `<pid> <start time>`, or None when
+    no server runs: a server that restarts is a new one. Any other failure is
+    an error, so "can't tell" is never read as "the server is gone"."""
+    result = run(['tmux', 'display-message', '-p', '#{pid} #{start_time}'])
+    if result.returncode == 0:
+        return result.stdout.strip() or None
+    if 'no server running' in result.stderr or 'error connecting' in result.stderr:
+        return None
+    raise ValueError('tmux server query failed: ' + result.stderr.strip())
+
+
 def process_stamp(pid):
     if not pid:
         return None
@@ -807,9 +819,13 @@ set: claiming a different one hands back what you hold, so ask for everything
 in one call. Nothing is claimed for you, and everything you hold is released
 when this session ends.'''
 
-RESUMED = '''This session continues an earlier one that stopped when its account ran dry.
+RESUMED = '''This session continues an earlier one that stopped when {because}.
 Its transcript is at {path}. Re-read the card's notes before acting; do not
 repeat an external write (push, build, PR) without checking whether it landed.'''
+
+
+def resumed(worker, path):
+    return RESUMED.format(path=path, because=worker.get('stopped_because', 'its account ran dry'))
 
 
 def encoded_cwd(cwd):
@@ -830,10 +846,11 @@ def continues_natively(worker, account):
     return worker.get('previous_provider') == 'claude' and account['provider'] == 'claude'
 
 
-def leave_transcript(worker, cfg):
-    """What the next generation continues from: this one's transcript and the
-    provider that wrote it. A generation that never wrote a transcript of its
-    own passes on the one it was handed."""
+def leave_transcript(worker, cfg, because):
+    """What the next generation continues from: this one's transcript, the
+    provider that wrote it, and why this one stopped. A generation that never
+    wrote a transcript of its own passes on the one it was handed."""
+    worker['stopped_because'] = because
     account = cfg['accounts'][worker['account']]
     own = transcript_of(worker, account)
     if own:
@@ -874,7 +891,7 @@ def execution(worker, cfg):
     if worker.get('holds'):
         prompt += '\n\nThis session already holds ' + ' + '.join(worker['holds']) + '.'
     if previous and not resume:
-        prompt += '\n\n' + RESUMED.format(path=previous)
+        prompt += '\n\n' + resumed(worker, previous)
     # Profile args preserve the user's permission choices, independently of model/effort.
     argv = [account.get('executable', account['provider']), *account.get('args', [])]
     gate = shlex.join([sys.executable, str(Path(__file__).resolve()), 'hook'])
@@ -886,7 +903,7 @@ def execution(worker, cfg):
                  *(['--autocompact', str(window)] if window else []),
                  '--settings', json.dumps({'hooks': hooks})]
         if resume:
-            argv += ['--resume', worker['session_id'], RESUMED.format(path=resume)]
+            argv += ['--resume', worker['session_id'], resumed(worker, resume)]
         else:
             argv += ['--session-id', worker['session_id'], prompt]
     else:
@@ -929,6 +946,10 @@ def launch(worker, cfg):
     result = run(['tmux', 'new-session', '-d', '-s', worker['tmux'], '-c', worker['cwd'], *argv])
     if result.returncode:
         raise ValueError('tmux worker launch failed')
+    # The server must outlive its last session, as the hub sets it up too:
+    # then a session gone from a live server ended, and one whose server is
+    # gone was lost with it (see `supervise`).
+    run(['tmux', 'set-option', '-s', 'exit-empty', 'off'])
 
 
 def name_session(worker, cfg):
@@ -1070,7 +1091,7 @@ def supervise(cfg, usage):
                     if status == 'running' and not exhausted:
                         exhausted = native_quota_error(worker, cfg)
                     if exhausted:
-                        leave_transcript(worker, cfg)
+                        leave_transcript(worker, cfg, 'its account ran dry')
                         worker['status'] = 'replacing'
                         record(worker, 'quota_exhausted', generation=worker['generation'])
                     elif status == 'starting':
@@ -1081,8 +1102,16 @@ def supervise(cfg, usage):
                             # Reconcile a crash before launch without manufacturing a new generation.
                             launch(worker, cfg)
                     elif not tmux_exists(worker['tmux']):
-                        worker['status'] = 'blocked'
-                        record(worker, 'process_exited', reason='inspect exit before retrying; not classified as quota')
+                        if worker.get('server') and worker['server'] != tmux_server():
+                            # Lost with its server (a crash, a kill-server, a
+                            # reboot) rather than ended: it continues from its
+                            # transcript, as after a dry account.
+                            leave_transcript(worker, cfg, 'the tmux server that hosted it stopped')
+                            worker['status'] = 'waiting_for_capacity'
+                            record(worker, 'server_lost', generation=worker['generation'])
+                        else:
+                            worker['status'] = 'blocked'
+                            record(worker, 'process_exited', reason='inspect exit before retrying; not classified as quota')
                 if worker['status'] in ('replacing', 'stopping'):
                     # Brief grace lets the requesting command return to the caller.
                     if time.time() - worker.get('stop_at', 0) < 3:
@@ -1249,6 +1278,9 @@ def main(argv=None):
                 worker['status'] = 'running'
                 worker['pid'] = os.getpid()
                 worker['pid_stamp'] = process_stamp(worker['pid'])
+                # Asked from inside the worker's own pane: the server that runs it.
+                with contextlib.suppress(ValueError, OSError, subprocess.SubprocessError):
+                    worker['server'] = tmux_server()
                 save(db)
                 command, env = execution(worker, cfg)
             os.chdir(worker['cwd'])
@@ -1262,7 +1294,7 @@ def main(argv=None):
                     worker = current_worker(db, args.worker)
                     if worker['status'] != 'blocked' or (worker.get('tmux') and tmux_exists(worker['tmux'])):
                         raise ValueError('retry requires a blocked worker whose previous session has stopped')
-                    leave_transcript(worker, cfg)
+                    leave_transcript(worker, cfg, 'its process exited')
                     worker['status'] = 'waiting_for_capacity'
                     record(worker, 'retry_requested')
                     result = worker
