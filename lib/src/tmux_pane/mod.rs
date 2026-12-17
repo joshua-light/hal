@@ -3,8 +3,8 @@
 //! - `osc52`: extracts clipboard escapes the vt100 parser would drop.
 //! - `encode`: encodes keys and mouse buttons as xterm bytes.
 
-use crossterm::event::{KeyEvent, KeyModifiers, MouseEvent};
-use encode::{encode_key, mouse_button_code};
+use crossterm::event::{KeyEvent, MouseEvent};
+use encode::{encode_key, encode_mouse};
 use log::{debug, info, warn};
 use osc52::Osc52Scanner;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
@@ -255,46 +255,31 @@ impl TmuxPaneView {
         self.cell_at(column, row).is_some()
     }
 
-    /// Encode `ev` as an SGR mouse report (`CSI < b ; x ; y M/m`) and write
-    /// it to the pty. Events that land outside the pane's current viewport
-    /// are dropped.
+    /// Write `ev` to the pty as an SGR mouse report. Events that land
+    /// outside the pane's current viewport are dropped.
     pub fn send_mouse(&mut self, ev: MouseEvent) {
-        let Some((x, y)) = self.cell_at(ev.column, ev.row) else {
-            return;
-        };
-
-        let Some((mut b, release)) = mouse_button_code(ev.kind) else {
-            return;
-        };
-        if ev.modifiers.contains(KeyModifiers::SHIFT) {
-            b |= 4;
-        }
-        if ev.modifiers.contains(KeyModifiers::ALT) {
-            b |= 8;
-        }
-        if ev.modifiers.contains(KeyModifiers::CONTROL) {
-            b |= 16;
-        }
-        let terminator = if release { 'm' } else { 'M' };
-        let Ok(mut w) = self.writer.lock() else {
-            return;
-        };
-        if let Err(e) = write!(w, "\x1b[<{};{};{}{}", b, x + 1, y + 1, terminator) {
-            warn!("tmux_pane: mouse write failed: {}", e);
-        } else {
-            let _ = w.flush();
+        if let Some((x, y)) = self.cell_at(ev.column, ev.row) {
+            self.send(&encode_mouse(ev, x, y));
         }
     }
 
     pub fn send_key(&mut self, key: KeyEvent) {
-        let bytes = encode_key(key);
+        self.send(&encode_key(key));
+    }
+
+    /// Write one encoded key or mouse report to the pty in a single write.
+    /// tmux waits only `escape-time` (10ms by default) for the rest of a
+    /// sequence it has started to read; a report that arrives in pieces —
+    /// a busy machine is enough to put the gap between two writes — times
+    /// out, and the pane gets its tail as typed text (`<0;12;35M`).
+    fn send(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
         }
         let Ok(mut w) = self.writer.lock() else {
             return;
         };
-        if let Err(e) = w.write_all(&bytes) {
+        if let Err(e) = w.write_all(bytes) {
             warn!("tmux_pane: write failed: {}", e);
         } else {
             let _ = w.flush();

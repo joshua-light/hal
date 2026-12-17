@@ -1,6 +1,6 @@
 //! crossterm events to the xterm byte sequences the attach client expects.
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 pub(super) fn encode_key(key: KeyEvent) -> Vec<u8> {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -104,17 +104,31 @@ fn csi_tilde(code: u8, mods: &KeyModifiers) -> Vec<u8> {
     }
 }
 
-pub(super) fn mouse_button_code(kind: MouseEventKind) -> Option<(u32, bool)> {
-    match kind {
-        MouseEventKind::Down(b) => Some((button_base(b), false)),
-        MouseEventKind::Up(b) => Some((button_base(b), true)),
-        MouseEventKind::Drag(b) => Some((button_base(b) | 32, false)),
-        MouseEventKind::ScrollUp => Some((64, false)),
-        MouseEventKind::ScrollDown => Some((65, false)),
+/// `ev` as the SGR mouse report (`CSI < b ; x ; y M/m`) for pane-local
+/// cell `(x, y)`, empty for the events the pane never gets.
+pub(super) fn encode_mouse(ev: MouseEvent, x: u16, y: u16) -> Vec<u8> {
+    let (mut b, terminator) = match ev.kind {
+        MouseEventKind::Down(b) => (button_base(b), 'M'),
+        MouseEventKind::Up(b) => (button_base(b), 'm'),
+        MouseEventKind::Drag(b) => (button_base(b) | 32, 'M'),
+        MouseEventKind::ScrollUp => (64, 'M'),
+        MouseEventKind::ScrollDown => (65, 'M'),
         // Plain motion and horizontal scroll would flood the pty and tmux
         // does nothing useful with them.
-        MouseEventKind::Moved | MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight => None,
+        MouseEventKind::Moved | MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight => {
+            return Vec::new()
+        }
+    };
+    if ev.modifiers.contains(KeyModifiers::SHIFT) {
+        b |= 4;
     }
+    if ev.modifiers.contains(KeyModifiers::ALT) {
+        b |= 8;
+    }
+    if ev.modifiers.contains(KeyModifiers::CONTROL) {
+        b |= 16;
+    }
+    format!("\x1b[<{};{};{}{}", b, x + 1, y + 1, terminator).into_bytes()
 }
 
 fn button_base(b: MouseButton) -> u32 {
@@ -164,5 +178,37 @@ mod tests {
     #[test]
     fn ctrl_enter_keeps_its_modifier() {
         assert_eq!(enter(KeyModifiers::CONTROL), b"\x1b[13;5u");
+    }
+
+    fn mouse(kind: MouseEventKind, modifiers: KeyModifiers) -> Vec<u8> {
+        let ev = MouseEvent {
+            kind,
+            column: 0,
+            row: 0,
+            modifiers,
+        };
+        encode_mouse(ev, 11, 34)
+    }
+
+    #[test]
+    fn click_is_one_report_at_the_one_based_cell() {
+        let down = mouse(MouseEventKind::Down(MouseButton::Left), KeyModifiers::NONE);
+        let up = mouse(MouseEventKind::Up(MouseButton::Left), KeyModifiers::NONE);
+        assert_eq!(down, b"\x1b[<0;12;35M");
+        assert_eq!(up, b"\x1b[<0;12;35m");
+    }
+
+    #[test]
+    fn ctrl_drag_keeps_its_modifier() {
+        let drag = mouse(
+            MouseEventKind::Drag(MouseButton::Left),
+            KeyModifiers::CONTROL,
+        );
+        assert_eq!(drag, b"\x1b[<48;12;35M");
+    }
+
+    #[test]
+    fn motion_is_not_reported() {
+        assert!(mouse(MouseEventKind::Moved, KeyModifiers::NONE).is_empty());
     }
 }
