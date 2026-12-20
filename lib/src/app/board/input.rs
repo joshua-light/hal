@@ -148,6 +148,9 @@ impl App {
     /// control characters. Returns false when the active view has no such
     /// input, so the caller ignores the paste like before.
     pub fn paste_into_input(&mut self, text: &str) -> bool {
+        if self.view == View::Grid && self.current_tab == crate::app::Tab::Notes {
+            return self.notes.paste(text);
+        }
         if let (View::Settings, Some(buf)) = (&self.view, self.settings.editing.as_mut()) {
             buf.extend(text.chars().filter(|c| !c.is_control()));
             return true;

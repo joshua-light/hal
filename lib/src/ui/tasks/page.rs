@@ -15,7 +15,7 @@ use crate::tasks::store::{Artifact, TaskState, TaskStatus};
 use crate::ui::artifacts::{added_by, display_name, kind_label, size_label};
 use crate::ui::common::{priority_color, task_status_meta};
 use crate::ui::palette::{
-    accent_fg, kind_fg, selected_row_bg, separator_fg, tag_fg, DIM_TEXT, META_GRAY,
+    accent_fg, kind_fg, selected_row_bg, separator_fg, tag_fg, DIM_TEXT, META_GRAY, SIDEBAR_TEXT,
 };
 use crate::ui::popups::{field_label, field_rows};
 use crate::ui::split::{keep_row_in_view, page_title, render_row, SidebarRow, Split};
@@ -135,7 +135,7 @@ fn render_list(frame: &mut Frame, split: Split, app: &mut App) {
                     SidebarRow {
                         mark,
                         name: task.name(),
-                        name_style: Style::default().fg(Color::Rgb(210, 210, 220)),
+                        name_style: Style::default().fg(SIDEBAR_TEXT),
                     },
                     on.then(|| split.cursor_bg()),
                 );
@@ -287,7 +287,7 @@ fn render_fields(frame: &mut Frame, area: Rect, app: &mut App, width: usize) {
         width,
         "blank shows the description's first line",
     );
-    let (desc_rows, desc_cursor) = field_rows(
+    let (desc_rows, desc_cursor) = crate::ui::popups::markdown_rows(
         &editor.description,
         field == EditorField::Description,
         width,
@@ -312,7 +312,11 @@ fn render_fields(frame: &mut Frame, area: Rect, app: &mut App, width: usize) {
     lines.push(field_label(
         "Description",
         field == EditorField::Description,
-        "Markdown",
+        if field == EditorField::Description {
+            editor.markdown.label()
+        } else {
+            "Markdown"
+        },
     ));
     lines.extend(desc_rows.into_iter().skip(top).take(desc_h));
     frame.render_widget(Paragraph::new(lines), area);

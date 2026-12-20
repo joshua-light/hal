@@ -35,6 +35,7 @@ pub struct Config {
     pub agents: BTreeMap<String, ConfiguredAgent>,
     pub projects: ProjectsConfig,
     pub tasks: TasksConfig,
+    pub notes: NotesConfig,
     pub title: TitleConfig,
     pub inactive: InactiveConfig,
     pub scan: ScanConfig,

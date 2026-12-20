@@ -145,6 +145,9 @@ pub struct TasksView {
     /// live in [`crate::app::View::TaskFilter`] and kept when that view
     /// closes with Enter, so the board stays narrowed until Esc clears it.
     pub filter: String,
+    /// The card `x` staged for deletion behind
+    /// [`crate::app::View::ConfirmDeleteTask`].
+    pub pending_delete: Option<String>,
     /// Last `x`/`c` removal, one batch deep, for `u` to restore. Held in
     /// memory only — restarts forget it, but the on-disk archive
     /// (`tasks-archive.json`) still has every removed task.
@@ -171,6 +174,7 @@ impl TasksView {
             show_done: false,
             in_progress_order: Vec::new(),
             filter: String::new(),
+            pending_delete: None,
             undo: None,
         }
     }

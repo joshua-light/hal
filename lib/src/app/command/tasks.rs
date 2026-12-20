@@ -40,8 +40,10 @@ pub enum TasksCommand {
     OpenTags,
     /// `1`–`4` — set the focused card's priority.
     SetPriority(TaskPriority),
-    /// `x` — delete the focused card (undoable).
+    /// `x` — ask to delete the focused card.
     DeleteSelected,
+    /// `y` in the delete confirmation — delete it (undoable).
+    ConfirmDelete,
     /// `c` — clear the Done column (undoable).
     ClearDone,
     /// Enter — attach a live agent, resume a dead one, or explain.
@@ -157,8 +159,13 @@ impl App {
                 self.status_or(msg, "no task focused");
             }
             DeleteSelected => {
-                let msg = self.delete_selected_task();
-                self.status_or(msg, "no task focused");
+                if !self.stage_task_delete() {
+                    self.set_status("no task focused".into());
+                }
+            }
+            ConfirmDelete => {
+                let msg = self.confirm_task_delete();
+                self.status_or(msg, "nothing to delete");
             }
             ClearDone => self.clear_done_tasks(),
             FocusAgent => return self.focus_task_agent(),
@@ -395,6 +402,12 @@ mod tests {
             let id = app.tasks.board.add("delete me").unwrap().unwrap();
             app.focus_task(&id);
             tasks(&mut app, TasksCommand::DeleteSelected);
+            assert_eq!(app.view, crate::app::View::ConfirmDeleteTask);
+            assert!(app.tasks.board.get(&id).is_some(), "asks first");
+            app.cancel_task_delete();
+            assert!(app.tasks.board.get(&id).is_some(), "no keeps it");
+            tasks(&mut app, TasksCommand::DeleteSelected);
+            tasks(&mut app, TasksCommand::ConfirmDelete);
             assert!(app.tasks.board.get(&id).is_none());
             tasks(&mut app, TasksCommand::UndoDelete);
             assert!(app.tasks.board.get(&id).is_some());

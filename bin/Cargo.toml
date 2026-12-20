@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 hal-lib = { path = "../lib" }
 serde_json = "1"
+tempfile = "3"
 ratatui.workspace = true
 crossterm.workspace = true
 tokio.workspace = true
@@ -20,6 +21,3 @@ time = { version = "0.3", features = ["macros"] }
 # Windows builds fall back to a no-op.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[dev-dependencies]
-tempfile = "3"

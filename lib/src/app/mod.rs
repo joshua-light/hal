@@ -9,10 +9,12 @@
 //!   rename, and the pickers opened from a session card).
 //! - `board`: the Tasks tab (column order, card lifecycle, popups,
 //!   agent assignment).
+//! - `notes`: the personal Markdown notebook and outline.
+//! - `markdown_edit`: shared Vim editing for notes and task descriptions.
 //! - `places`: the folder / places / bookmarks picker.
 //! - `dispatch`: prompts queued for sessions that are still booting.
-//! - `harness_view`, `inbox_view`, `metrics_view`: the Agents, Inbox and
-//!   Metrics tabs.
+//! - `harness_view`, `inbox_view`, `resources_view`, `metrics_view`: the
+//!   Agents, Inbox, Resources and Metrics tabs.
 //! - `settings`: the settings window (`,`), `[ui]` and `[theme]`.
 //! - `render_state`: layout state the renderer writes back.
 
@@ -37,11 +39,14 @@ mod command;
 mod dispatch;
 mod harness_view;
 mod inbox_view;
+mod markdown_edit;
 mod metrics_view;
 mod mouse;
+pub mod notes;
 mod picker_list;
 mod places;
 mod render_state;
+mod resources_view;
 mod sessions;
 mod settings;
 #[cfg(test)]
@@ -62,6 +67,8 @@ pub use metrics_view::MetricsView;
 pub use picker_list::PickerRow;
 pub use places::GhCreateInput;
 pub use render_state::{RenderState, SplitAreas, Targets};
+pub(crate) use resources_view::now as resources_now;
+pub use resources_view::ResourcesView;
 pub use sessions::{
     AgentPickerState, Dock, FinderLine, ModelPickerChoice, ModelPickerState, Period, RenameSubmit,
     RespawnChoice, RespawnPickerState, SessionFinderChoice, SessionFinderState, SessionsLayout,
@@ -74,6 +81,8 @@ pub struct App {
     runtime: Arc<dyn AgentRuntime>,
     pub sessions: SessionsView,
     pub metrics: MetricsView,
+    pub notes: notes::Notes,
+    pub resources: ResourcesView,
     pub harness: HarnessView,
     pub inbox: InboxView,
     pub tasks: TasksView,
@@ -195,6 +204,8 @@ impl App {
             runtime,
             sessions: SessionsView::new(),
             metrics: MetricsView::new(),
+            notes: notes::Notes::default(),
+            resources: ResourcesView::default(),
             harness: HarnessView::default(),
             inbox: InboxView::default(),
             tasks: TasksView::new(),

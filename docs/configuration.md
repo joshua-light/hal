@@ -78,6 +78,37 @@ in `[projects]`.
 |---|---|---|
 | `default_session_agent` | `"claude"` | Agent for new sessions and `hal open`. In the TUI, `A` on the Sessions tab overrides it until restart. |
 
+## `[notes]` — optional Git sync
+
+No repository is configured by default. Create a **private** Git repository
+that you trust, give this machine read/write access, then add this to
+`~/.hal/config.toml` and restart hal on each machine:
+
+```toml
+[notes]
+repo = "git@github.com:YOUR-ACCOUNT/private-notes.git"
+branch = "main"
+sync_interval_secs = 60
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `repo` | `""` | Blank disables sync. SSH, HTTPS, `file://` URL or absolute path to a Git repository. |
+| `branch` | `"main"` | Branch name, without `refs/heads/`. Created on the first push if missing. |
+| `sync_interval_secs` | `60` | Background polling interval while the TUI runs, clamped to 5–86400 seconds. Saves also request a sync. |
+
+Install Git and set up SSH keys and host verification or an HTTPS credential
+helper first. Test with `git ls-remote <repo>` before starting hal. Sync is
+non-interactive: it cannot ask for a password or accept a new host key. Do
+not put credentials in `repo`.
+
+hal reserves **`hal-notes/`** on that branch. Leave it absent on first use
+or use the folder produced by another hal client. Git history contains the
+plain Markdown, titles, hierarchy, icons and Trash, including earlier versions
+of deleted notes. A private repository controls access; it does not encrypt
+the notebook. Recovery drafts, locks, config and other hal data aren't pushed.
+See [Notes sync](guide.md#git-sync) for the merge and retry rules.
+
 ## `[tasks]`
 
 | Key | Default | Meaning |

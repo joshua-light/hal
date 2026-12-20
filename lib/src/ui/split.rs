@@ -1,4 +1,4 @@
-//! The sidebar-and-page layout the Sessions and Agents tabs share:
+//! The sidebar-and-page layout Sessions, Tasks, Notes and Agents share:
 //! a narrow list on the left, the selected item's page on the right. One
 //! side has the keyboard: the page's frame turns white while it is the one,
 //! the list's cursor row fades while it is not, and with
@@ -124,8 +124,8 @@ pub(crate) fn render_row(frame: &mut Frame, area: Rect, row: SidebarRow, cursor:
         Some(_) => row.name_style.add_modifier(Modifier::BOLD),
         None => row.name_style,
     };
-    // ` ● ` ahead of the name, a space after it.
-    let room = (area.width as usize).saturating_sub(3 + 1);
+    // Notes include their tree indent and disclosure arrow in the mark.
+    let room = (area.width as usize).saturating_sub(row.mark.width() + 3);
     let name = crate::models::first_line_truncated(&row.name, room);
     let line = Line::from(vec![
         Span::raw(" "),

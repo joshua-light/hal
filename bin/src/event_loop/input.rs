@@ -118,7 +118,7 @@ pub(super) async fn drain_input(
                         }
                         let sel_before = (app.sessions.sel_group, app.sessions.sel_in_group);
                         keys::handle_key(app, key, terminal, scan_tx, detail_tx).await;
-                        if app.tasks.external_edit {
+                        if app.tasks.external_edit || app.notes.external_edit {
                             keys::run_external_editor(app, terminal);
                             r.full_redraw = true;
                         }

@@ -234,11 +234,34 @@ impl App {
         Some(format!("{} · {}", priority.label(), preview))
     }
 
-    /// Delete the focused task. The bound agent session (if any) is left
-    /// running — it still shows on the Sessions tab. The task lands in the
-    /// undo slot (`u`) and the on-disk archive. Returns the status line.
-    pub fn delete_selected_task(&mut self) -> Option<String> {
-        let id = self.selected_board_task()?.task_id.clone();
+    /// `x` on a card: stage it for deletion and ask first. Returns false
+    /// when no task is focused.
+    pub fn stage_task_delete(&mut self) -> bool {
+        let Some(t) = self.selected_board_task() else {
+            return false;
+        };
+        self.tasks.pending_delete = Some(t.task_id.clone());
+        self.view = crate::app::View::ConfirmDeleteTask;
+        true
+    }
+
+    pub fn cancel_task_delete(&mut self) {
+        self.tasks.pending_delete = None;
+        self.view = crate::app::View::Grid;
+    }
+
+    /// `y` in the confirmation: delete the staged card.
+    pub fn confirm_task_delete(&mut self) -> Option<String> {
+        self.view = crate::app::View::Grid;
+        let id = self.tasks.pending_delete.take()?;
+        self.delete_task(&id)
+    }
+
+    /// Delete a task. The bound agent session (if any) is left running — it
+    /// still shows on the Sessions tab. The task lands in the undo slot
+    /// (`u`) and the on-disk archive. Returns the status line.
+    fn delete_task(&mut self, id: &str) -> Option<String> {
+        let id = id.to_string();
         let removed = match self.tasks.board.remove(&id) {
             Ok(removed) => removed?,
             Err(e) => return Some(format!("delete failed: {e}")),
@@ -553,7 +576,8 @@ mod tests {
             let mut app = App::new();
             let id = app.tasks.board.add("precious").unwrap().unwrap();
             app.focus_task(&id);
-            let msg = app.delete_selected_task().unwrap();
+            assert!(app.stage_task_delete());
+            let msg = app.confirm_task_delete().unwrap();
             assert!(msg.contains("u undoes"), "msg: {msg}");
             assert!(app.tasks.board.get(&id).is_none());
             assert_eq!(app.undo_task_delete().unwrap(), "restored 1 task");

@@ -172,6 +172,50 @@ impl Action for TaskInfoKey {
     }
 }
 
+impl Action for NotesKey {
+    fn name(self) -> &'static str {
+        match self {
+            NotesKey::Contents => "contents",
+            NotesKey::Sections => "sections",
+            NotesKey::Tags => "tags",
+            NotesKey::Checklist => "checklist",
+            NotesKey::Back => "back",
+            NotesKey::Forward => "forward",
+            NotesKey::Earlier => "earlier",
+            NotesKey::Later => "later",
+            NotesKey::Restore => "restore",
+            NotesKey::New => "new",
+            NotesKey::Child => "child",
+            NotesKey::Edit => "edit",
+            NotesKey::Icon => "icon",
+            NotesKey::Find => "find",
+            NotesKey::Move => "move",
+            NotesKey::Rename => "rename",
+            NotesKey::Links => "links",
+            NotesKey::Archive => "archive",
+            NotesKey::Up => "up",
+            NotesKey::Down => "down",
+            NotesKey::Fold => "fold",
+            NotesKey::Expand => "expand",
+            NotesKey::PageUp => "pageup",
+            NotesKey::PageDown => "pagedown",
+            NotesKey::Reload => "reload",
+        }
+    }
+}
+impl Action for ResourcesKey {
+    fn name(self) -> &'static str {
+        match self {
+            ResourcesKey::Left => "left",
+            ResourcesKey::Right => "right",
+            ResourcesKey::Up => "up",
+            ResourcesKey::Down => "down",
+            ResourcesKey::Window => "window",
+            ResourcesKey::Refresh => "refresh",
+        }
+    }
+}
+
 impl Action for MetricsKey {
     fn name(self) -> &'static str {
         match self {
@@ -264,6 +308,12 @@ impl Action for TextKey {
 impl Action for EditorKey {
     fn name(self) -> &'static str {
         match self {
+            EditorKey::Discard => "discard",
+            EditorKey::Normal => "normal",
+            EditorKey::Undo => "undo",
+            EditorKey::Redo => "redo",
+            EditorKey::Preview => "preview",
+            EditorKey::Link => "link",
             EditorKey::Save => "save",
             EditorKey::Close => "close",
             EditorKey::NextField => "next_field",

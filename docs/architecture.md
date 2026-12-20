@@ -50,6 +50,14 @@ the TUI see each other's changes.
   `command/` the per-tab command enums and executors; `sessions/` and
   `board/` the Sessions and Tasks tabs and their pickers; `*_view` the other
   tabs; `render_state` the layout the renderer writes back.
+- `markdown`: shared parser options and source indexes for headings, links,
+  tags and checkboxes. `ui/markdown` lays out terminal rows and retains byte
+  offsets for navigation, editing and folding. `app/notes` keeps the outline
+  independent of Markdown bodies and resolves links at navigation time.
+- `app/notes/sync`: optional background Git replication. A bare cache under
+  `~/.hal/notes-sync/` stores the last applied commit per repository/branch.
+  The worker merges indexed snapshot data by UUID, never checks out a remote
+  worktree and never holds the notebook write lock over network calls.
 - `ui/`: rendering. `render` in `mod.rs` is the entry; one module per tab,
   `popups/` for overlays, `status_bar` for the key hints.
 - `sessions/`: read-only discovery of Claude, Pi, Codex and `hal-code` CLI
@@ -72,6 +80,8 @@ the TUI see each other's changes.
 - `harness/`: persistent agents: spec, triggers, supervisor, one tick,
   state and notes.
 - `metrics/`: cost and token analysis over every transcript.
+- `resource_stats`: the Resources tab's report, from the broker's hold
+  ledger. Pure over a `Snapshot`.
 - `inbox/`: the Inbox's sources: the listing they print, the command that
   runs them, and the keys you hid.
 - `spawn/`: builds an agent's command line and starts it in a detached

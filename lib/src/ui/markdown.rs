@@ -1,251 +1,431 @@
-//! A small Markdown renderer for task descriptions: headings, lists, task
-//! boxes, quotes, rules, fenced code, and inline bold, italic, code and
-//! links. Each source line stays a line, as typed; long ones wrap at word
-//! boundaries under their own indent.
-
-use crate::ui::palette::{accent_fg, DIM_TEXT};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
+//! Shared terminal presentation for Notes, Tasks and Inbox. Source offsets
+//! travel with display rows so reader actions never modify rendered text.
+mod code;
+mod source;
+pub(crate) use source::source_styles;
+mod table;
+use super::palette::{accent_fg, separator_fg, tag_fg, unfocused_row_bg, DIM_TEXT, SIDEBAR_TEXT};
+use crate::markdown::{events, tags};
+use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Tag, TagEnd};
+use ratatui::{
+    style::{Color, Style, Stylize},
+    text::{Line, Span},
+};
+use std::ops::Range;
+use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
-const TEXT: Color = Color::Rgb(210, 210, 220);
 const CODE: Color = Color::Rgb(190, 205, 160);
+type Runs = Vec<Span<'static>>;
+#[derive(Default)]
+pub(crate) struct Rendered {
+    pub lines: Vec<Line<'static>>,
+    pub offsets: Vec<usize>,
+}
 
-/// `text` as display lines `width` columns wide.
 pub(crate) fn render(text: &str, width: usize) -> Vec<Line<'static>> {
-    let width = width.max(8);
-    let mut out = Vec::new();
-    let mut fence: Option<String> = None;
-    for raw in text.lines() {
-        let trimmed = raw.trim_start();
-        if let Some(marker) = fence.as_deref() {
-            if trimmed.starts_with(marker) {
-                fence = None;
-            } else {
-                // Code keeps its layout: clipped, never wrapped.
-                out.push(Line::from(Span::styled(
-                    format!("  {}", raw.replace('\t', "    ")),
-                    Style::default().fg(CODE),
-                )));
+    layout(text, width).lines
+}
+
+/// Wrap without truncating unbroken tokens or cutting a grapheme in two.
+fn wrap(spans: Runs, width: usize, words: bool) -> Vec<Line<'static>> {
+    let mut rows = Vec::new();
+    let mut row = Line::default();
+    let mut used = 0;
+    for span in spans {
+        let mut rest = span.content.as_ref();
+        while !rest.is_empty() {
+            let mut end = 0;
+            let mut count = 0;
+            let mut space = None;
+            for (i, g) in rest.grapheme_indices(true) {
+                if words && g == " " {
+                    space = Some(i);
+                }
+                let w = g.width();
+                if used + count + w > width {
+                    break;
+                }
+                end = i + g.len();
+                count += w;
             }
-            continue;
+            if end == rest.len() {
+                row.spans.push(Span::styled(rest.to_string(), span.style));
+                used += count;
+                break;
+            }
+            let mut skip = 0;
+            if let Some(i) = space {
+                end = i;
+                skip = 1;
+            } else if used > 0 && words && rest.width() <= width {
+                end = 0;
+            }
+            if end == 0 && used == 0 && skip == 0 {
+                end = rest.graphemes(true).next().unwrap().len();
+            }
+            if end > 0 {
+                row.spans
+                    .push(Span::styled(rest[..end].to_string(), span.style));
+            }
+            if end > 0 || used > 0 {
+                rows.push(std::mem::take(&mut row));
+            }
+            used = 0;
+            rest = &rest[end + skip..];
         }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = Some(trimmed[..3].to_string());
-            continue;
-        }
-        out.extend(block_line(raw, width));
     }
-    out
+    if !row.spans.is_empty() || rows.is_empty() {
+        rows.push(row);
+    }
+    rows
 }
 
-/// One source line outside a code fence.
-fn block_line(raw: &str, width: usize) -> Vec<Line<'static>> {
-    let indent = raw.len() - raw.trim_start().len();
-    let line = raw.trim();
-    if line.is_empty() {
-        return vec![Line::raw("")];
+fn alert(kind: BlockQuoteKind) -> (&'static str, Color) {
+    use BlockQuoteKind::*;
+    match kind {
+        Note => ("󰋽  Note", accent_fg()),
+        Tip => ("󰌵  Tip", Color::Green),
+        Important => ("󰀨  Important", tag_fg()),
+        Warning => ("  Warning", Color::Yellow),
+        Caution => ("󰅚  Caution", Color::Red),
     }
-    if is_rule(line) {
-        return vec![Line::from(Span::styled(
-            "─".repeat(width),
-            Style::default().fg(DIM_TEXT),
-        ))];
+}
+fn heading(level: usize) -> Style {
+    match level {
+        1 => Style::default().fg(accent_fg()).bold(),
+        2 => Style::default().white().bold(),
+        3 => Style::default().fg(SIDEBAR_TEXT).bold(),
+        _ => Style::default().fg(DIM_TEXT).bold(),
     }
-    if let Some((level, title)) = heading(line) {
-        let style = match level {
-            1 => Style::default()
-                .fg(accent_fg())
-                .add_modifier(Modifier::BOLD),
-            2 => Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-            _ => Style::default()
-                .fg(Color::Gray)
-                .add_modifier(Modifier::BOLD),
+}
+fn inline_style(tag: &Tag<'_>, style: Style) -> Option<Style> {
+    Some(match tag {
+        Tag::Strong => style.bold(),
+        Tag::Emphasis => style.italic(),
+        Tag::Strikethrough => style.crossed_out(),
+        Tag::Link { .. } => style.fg(accent_fg()).underlined(),
+        Tag::Image { .. } => style.fg(tag_fg()).italic(),
+        _ => return None,
+    })
+}
+fn code_style(style: Style) -> Style {
+    style.fg(CODE).bg(unfocused_row_bg())
+}
+
+struct Prefix {
+    first: String,
+    rest: String,
+    style: Style,
+}
+struct Writer {
+    width: usize,
+    output: Rendered,
+    prefix: Vec<Prefix>,
+    runs: Runs,
+    at: usize,
+    styles: Vec<Style>,
+    table: Option<table::Table>,
+}
+impl Writer {
+    fn style(&self) -> Style {
+        *self.styles.last().unwrap()
+    }
+    fn push(&mut self, s: impl Into<String>, style: Style) {
+        self.runs.push(Span::styled(s.into(), style));
+    }
+    fn text(&mut self, s: &str) {
+        let mut start = 0;
+        for link in crate::markdown::urls(s) {
+            self.prose(&s[start..link.start()]);
+            self.push(link.as_str(), self.style().fg(accent_fg()).underlined());
+            start = link.end();
+        }
+        self.prose(&s[start..]);
+    }
+    fn prose(&mut self, s: &str) {
+        let mut start = 0;
+        let style = self.style();
+        for r in tags(s) {
+            if r.start > start {
+                self.push(&s[start..r.start], style);
+            }
+            self.push(&s[r.clone()], style.fg(tag_fg()));
+            start = r.end;
+        }
+        if start < s.len() {
+            self.push(&s[start..], style);
+        }
+    }
+    fn indent(&mut self, first: String, repeat: bool, color: Color) {
+        let rest = if repeat {
+            first.clone()
+        } else {
+            " ".repeat(first.width())
         };
-        return wrap(&inline(title, style), "", "", width);
+        self.prefix.push(Prefix {
+            first,
+            rest,
+            style: Style::default().fg(color),
+        });
     }
-    let pad = " ".repeat(indent.min(12));
-    if let Some(rest) = line
-        .strip_prefix("> ")
-        .or_else(|| (line == ">").then_some(""))
-    {
-        let style = Style::default().fg(DIM_TEXT);
-        let lead = format!("{}▎ ", pad);
-        return wrap(&inline(rest, style), &lead, &lead, width)
-            .into_iter()
-            .map(|l| restyle_lead(l, style))
-            .collect();
+    fn room(&self) -> usize {
+        self.width
+            .saturating_sub(self.prefix.iter().map(|p| p.rest.width()).sum::<usize>())
+            .max(1)
     }
-    let body = Style::default().fg(TEXT);
-    if let Some((marker, rest)) = list_item(line) {
-        let first = format!("{}{}", pad, marker);
-        let hang = " ".repeat(first.width());
-        let mut lines = wrap(&inline(rest, body), &first, &hang, width);
-        if let Some(l) = lines.first_mut() {
-            *l = restyle_lead(std::mem::take(l), Style::default().fg(accent_fg()));
+    fn emit(&mut self, mut row: Line<'static>) {
+        let mut prefix = Vec::new();
+        let mut room = self.width.saturating_sub(row.width());
+        for p in &mut self.prefix {
+            if p.first.width() <= room {
+                room -= p.first.width();
+                prefix.push(Span::styled(p.first.clone(), p.style));
+            }
+            p.first.clone_from(&p.rest);
         }
-        return lines;
+        prefix.append(&mut row.spans);
+        row.spans = prefix;
+        self.output.lines.push(row);
+        self.output.offsets.push(self.at);
     }
-    wrap(&inline(line, body), &pad, &pad, width)
-}
-
-fn is_rule(line: &str) -> bool {
-    let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-    compact.len() >= 3
-        && ["-", "*", "_"]
-            .iter()
-            .any(|m| compact.chars().all(|c| c.to_string() == *m))
-}
-
-fn heading(line: &str) -> Option<(usize, &str)> {
-    let level = line.chars().take_while(|&c| c == '#').count();
-    if !(1..=6).contains(&level) {
-        return None;
+    fn flush(&mut self) {
+        if self.runs.is_empty() || self.table.is_some() {
+            return;
+        }
+        for row in wrap(std::mem::take(&mut self.runs), self.room(), true) {
+            self.emit(row);
+        }
     }
-    let rest = &line[level..];
-    (rest.is_empty() || rest.starts_with(' ')).then(|| (level, rest.trim()))
-}
-
-/// A list item's marker as drawn (`• `, `3. `, `[x] `) and its text.
-fn list_item(line: &str) -> Option<(String, &str)> {
-    for bullet in ["- ", "* ", "+ "] {
-        if let Some(rest) = line.strip_prefix(bullet) {
-            for (box_, mark) in [("[ ] ", "[ ] "), ("[x] ", "[x] "), ("[X] ", "[x] ")] {
-                if let Some(task) = rest.strip_prefix(box_) {
-                    return Some((mark.to_string(), task));
+    fn block(&mut self, text: &str, at: usize) {
+        self.flush();
+        self.at = at.saturating_sub(1);
+        if self.prefix.is_empty()
+            && !self.output.lines.is_empty()
+            && text[..at]
+                .trim_end_matches([' ', '\t', '\r'])
+                .strip_suffix('\n')
+                .is_some_and(|s| s.trim_end_matches([' ', '\t', '\r']).ends_with('\n'))
+            && self.output.lines.last().is_some_and(|l| l.width() > 0)
+        {
+            self.emit(Line::default());
+        }
+        self.at = at;
+    }
+    fn start(
+        &mut self,
+        text: &str,
+        tag: Tag<'_>,
+        range: Range<usize>,
+        lists: &mut Vec<Option<u64>>,
+    ) {
+        if let Some(style) = inline_style(&tag, self.style()) {
+            self.styles.push(style);
+            if let Tag::Image { dest_url, .. } = tag {
+                self.push(format!("󰋩 {dest_url} "), style);
+            }
+            return;
+        }
+        let at = range.start;
+        match tag {
+            Tag::Paragraph if self.prefix.last().is_some_and(|p| p.first != p.rest) => {}
+            Tag::Paragraph | Tag::HtmlBlock => self.block(text, at),
+            Tag::Heading { level, .. } => {
+                self.block(text, at);
+                self.styles.push(heading(level as usize));
+            }
+            Tag::BlockQuote(kind) => {
+                self.block(text, at);
+                let color = kind.map_or(DIM_TEXT, |k| alert(k).1);
+                self.indent("▎ ".into(), true, color);
+                if let Some(k) = kind {
+                    self.push(alert(k).0, Style::default().fg(color).bold());
+                    self.flush();
                 }
             }
-            return Some(("• ".to_string(), rest));
-        }
-    }
-    let digits = line.chars().take_while(char::is_ascii_digit).count();
-    if digits > 0 && digits < 4 {
-        let rest = &line[digits..];
-        for sep in [". ", ") "] {
-            if let Some(text) = rest.strip_prefix(sep) {
-                return Some((format!("{}{}", &line[..digits], sep), text));
+            Tag::List(n) => {
+                self.block(text, at);
+                lists.push(n);
             }
+            Tag::Item => {
+                self.block(text, at);
+                let marker = if let Some(Some(n)) = lists.last_mut() {
+                    let label = format!("{n}. ");
+                    *n = n.saturating_add(1);
+                    label
+                } else {
+                    "• ".into()
+                };
+                self.indent(marker, false, accent_fg());
+            }
+            Tag::FootnoteDefinition(name) => {
+                self.block(text, at);
+                self.indent(format!("[{name}] "), false, accent_fg());
+            }
+            Tag::Table(align) => {
+                self.block(text, at);
+                self.table = Some(table::Table {
+                    align,
+                    rows: Vec::new(),
+                });
+            }
+            Tag::TableHead | Tag::TableRow => {
+                if matches!(tag, Tag::TableHead) {
+                    self.styles.push(self.style().bold().fg(accent_fg()));
+                }
+                self.table.as_mut().unwrap().rows.push(Vec::new());
+            }
+            _ => {}
         }
     }
-    None
-}
-
-/// The first span of `line` (its lead) in `style`.
-fn restyle_lead(mut line: Line<'static>, style: Style) -> Line<'static> {
-    if let Some(first) = line.spans.first_mut() {
-        first.style = style;
-    }
-    line
-}
-
-/// Inline Markdown in `text` as styled runs over `base`.
-fn inline(text: &str, base: Style) -> Vec<(String, Style)> {
-    let mut runs: Vec<(String, Style)> = Vec::new();
-    let mut plain = String::new();
-    let mut rest = text;
-    let flush = |plain: &mut String, runs: &mut Vec<(String, Style)>| {
-        if !plain.is_empty() {
-            runs.push((std::mem::take(plain), base));
+    fn end(&mut self, tag: TagEnd, lists: &mut Vec<Option<u64>>) {
+        match tag {
+            TagEnd::Emphasis
+            | TagEnd::Strong
+            | TagEnd::Strikethrough
+            | TagEnd::Link
+            | TagEnd::Image
+            | TagEnd::TableHead => {
+                self.styles.pop();
+            }
+            TagEnd::TableCell => self
+                .table
+                .as_mut()
+                .unwrap()
+                .rows
+                .last_mut()
+                .unwrap()
+                .push(std::mem::take(&mut self.runs)),
+            TagEnd::Table => {
+                for row in self.table.take().unwrap().layout(self.room()) {
+                    self.emit(row);
+                }
+            }
+            TagEnd::Heading(level) => {
+                self.flush();
+                self.styles.pop();
+                if level as usize <= 2 {
+                    let rule = if level as usize == 1 { "━" } else { "─" };
+                    self.emit(Line::styled(
+                        rule.repeat(self.room()),
+                        Style::default().fg(separator_fg()),
+                    ));
+                }
+            }
+            TagEnd::List(_) => {
+                self.flush();
+                lists.pop();
+            }
+            TagEnd::Item | TagEnd::FootnoteDefinition | TagEnd::BlockQuote(_) => {
+                self.flush();
+                if tag == TagEnd::Item && self.prefix.last().is_some_and(|p| p.first != p.rest) {
+                    self.emit(Line::default());
+                }
+                self.prefix.pop();
+            }
+            _ => self.flush(),
         }
+    }
+}
+
+pub(crate) fn layout(text: &str, width: usize) -> Rendered {
+    let mut w = Writer {
+        width: width.max(1),
+        output: Rendered::default(),
+        prefix: vec![],
+        runs: vec![],
+        at: 0,
+        styles: vec![Style::default().fg(SIDEBAR_TEXT)],
+        table: None,
     };
-    while let Some(c) = rest.chars().next() {
-        let styled = match c {
-            '`' => span_between(rest, "`")
-                .map(|(inner, n)| (inner.to_string(), Style::default().fg(CODE), n)),
-            // `snake_case` and `2*3` are not emphasis.
-            '*' | '_' if plain.chars().last().is_some_and(char::is_alphanumeric) => None,
-            '*' | '_' if rest.starts_with("**") || rest.starts_with("__") => {
-                span_between(rest, &rest[..2])
-                    .map(|(inner, n)| (inner.to_string(), base.add_modifier(Modifier::BOLD), n))
-            }
-            '*' | '_' => span_between(rest, &rest[..1])
-                .filter(|(inner, _)| !inner.starts_with(' '))
-                .map(|(inner, n)| (inner.to_string(), base.add_modifier(Modifier::ITALIC), n)),
-            '[' => link(rest).map(|(label, n)| {
-                (
-                    label.to_string(),
-                    Style::default()
-                        .fg(accent_fg())
-                        .add_modifier(Modifier::UNDERLINED),
-                    n,
-                )
-            }),
-            _ => None,
-        };
-        match styled {
-            Some((s, style, n)) => {
-                flush(&mut plain, &mut runs);
-                runs.push((s, style));
-                rest = &rest[n..];
-            }
-            None => {
-                plain.push(c);
-                rest = &rest[c.len_utf8()..];
-            }
-        }
-    }
-    flush(&mut plain, &mut runs);
-    runs
-}
-
-/// `text` opens with `marker`, closes with it later: the inside and the
-/// bytes the whole run takes.
-fn span_between<'a>(text: &'a str, marker: &str) -> Option<(&'a str, usize)> {
-    let after = &text[marker.len()..];
-    let end = after.find(marker)?;
-    (end > 0).then(|| (&after[..end], marker.len() * 2 + end))
-}
-
-/// `[label](url)`: the label and the bytes the whole link takes.
-fn link(text: &str) -> Option<(&str, usize)> {
-    let close = text.find("](")?;
-    let end = text[close..].find(')')? + close;
-    Some((&text[1..close], end + 1))
-}
-
-/// Greedy word wrap of styled runs: `first` leads the first row, `hang`
-/// the rest. A word wider than a row is cut.
-fn wrap(runs: &[(String, Style)], first: &str, hang: &str, width: usize) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    let mut spans: Vec<Span<'static>> = vec![Span::raw(first.to_string())];
-    let mut used = first.width();
-    let room = |lead: &str| width.saturating_sub(lead.width()).max(1);
-    let mut lead = first;
-    for (text, style) in runs {
-        for (i, word) in text.split(' ').enumerate() {
-            let space = i > 0;
-            let w = word.width() + usize::from(space);
-            if used + w > width && used > lead.width() {
-                lines.push(Line::from(std::mem::take(&mut spans)));
-                lead = hang;
-                spans.push(Span::raw(hang.to_string()));
-                used = hang.width();
-                if word.is_empty() {
-                    continue;
+    let mut lists = Vec::new();
+    let mut events = events(text);
+    while let Some((event, range)) = events.next() {
+        match event {
+            Event::Start(Tag::CodeBlock(kind)) => {
+                w.block(text, range.start);
+                let lang = match &kind {
+                    CodeBlockKind::Fenced(info) => info.split_whitespace().next().unwrap_or(""),
+                    _ => "",
+                };
+                let mut code = String::new();
+                for (part, _) in events.by_ref() {
+                    match part {
+                        Event::Text(s) => code.push_str(&s),
+                        Event::End(TagEnd::CodeBlock) => break,
+                        _ => {}
+                    }
                 }
-                let cut = crate::models::first_line_truncated(word, room(lead));
-                used += cut.width();
-                spans.push(Span::styled(cut, *style));
-                continue;
+                for row in code::block(&code, lang, w.room()) {
+                    w.emit(row);
+                }
             }
-            let piece = if space {
-                format!(" {}", word)
-            } else {
-                word.to_string()
-            };
-            used += w;
-            spans.push(Span::styled(piece, *style));
+            Event::Start(tag) => w.start(text, tag, range, &mut lists),
+            Event::End(tag) => w.end(tag, &mut lists),
+            Event::TaskListMarker(checked) => {
+                w.at = range.start;
+                if let Some(p) = w.prefix.last_mut() {
+                    p.first = if checked { "[x] " } else { "[ ] " }.into();
+                    p.rest = "    ".into();
+                }
+            }
+            Event::Text(s) => w.text(&s.replace('\t', "    ")),
+            Event::Code(s) => w.push(s.to_string(), code_style(w.style())),
+            Event::FootnoteReference(name) => {
+                w.push(format!("[{name}]"), w.style().fg(accent_fg()).underlined())
+            }
+            Event::Rule => {
+                w.block(text, range.start);
+                w.emit(Line::styled(
+                    "─".repeat(w.room()),
+                    Style::default().fg(DIM_TEXT),
+                ));
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                w.flush();
+                w.at = range.end;
+            }
+            Event::Html(s) | Event::InlineHtml(s) => {
+                // HTML is inert. Only an explicit line break has layout semantics.
+                if matches!(s.trim(), "<br>" | "<br/>" | "<br />") && w.table.is_none() {
+                    w.flush();
+                } else {
+                    for line in s.lines() {
+                        w.push(line, w.style().fg(DIM_TEXT));
+                        if s.contains('\n') {
+                            w.flush();
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
-    lines.push(Line::from(spans));
-    lines
+    w.flush();
+    // A paragraph, table or code block may occupy many screenfuls. Keep
+    // the exact anchor on its first row, interpolate subsequent rows so
+    // opening the editor halfway through doesn't jump to the beginning.
+    let offsets = &mut w.output.offsets;
+    let mut start = 0;
+    while start < offsets.len() {
+        let at = offsets[start];
+        let mut end = start + 1;
+        while end < offsets.len() && offsets[end] == at {
+            end += 1;
+        }
+        let limit = offsets.get(end).copied().unwrap_or(text.len());
+        for (i, offset) in offsets[start..end].iter_mut().enumerate().skip(1) {
+            let approx = at + limit.saturating_sub(at).saturating_mul(i) / (end - start);
+            *offset = text.floor_char_boundary(approx);
+        }
+        start = end;
+    }
+    w.output
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::style::Modifier;
 
     fn text(lines: &[Line]) -> Vec<String> {
         lines.iter().map(|l| l.to_string()).collect()
@@ -261,6 +441,7 @@ mod tests {
             text(&out),
             [
                 "Plan",
+                "━━━━━━━━━━━━━━━━━━━━",
                 "",
                 "• one",
                 "[ ] two",
@@ -268,7 +449,9 @@ mod tests {
                 "2. four",
                 "▎ quoted",
                 "────────────────────",
-                "  let x = 1;",
+                "╭──────────────────╮",
+                "│ let x = 1;       │",
+                "╰──────────────────╯",
             ]
         );
     }
@@ -295,5 +478,78 @@ mod tests {
         assert_eq!(text(&render("2 * 3 = 6", 40)), ["2 * 3 = 6"]);
         assert_eq!(text(&render("#hashtag", 40)), ["#hashtag"]);
         assert_eq!(text(&render("snake_case_name", 40)), ["snake_case_name"]);
+    }
+}
+
+#[cfg(test)]
+mod rich_tests {
+    use super::*;
+    use ratatui::style::Modifier;
+    #[test]
+    fn table_aligns_cells_and_wraps_without_losing_text() {
+        let s="| Name | Code | Cost |\n| :--- | :---: | ---: |\n| 紅茶 | **tea** | 12 |\n| coffee | a\\|b | 4 |";
+        let rows = render(s, 48);
+        let lines = rows.iter().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(lines[3], "│ 紅茶   │ tea  │   12 │");
+        assert!(lines[4].contains("a|b"));
+        assert!(rows.iter().all(|r| r.width() == rows[0].width()));
+        assert!(rows[3]
+            .spans
+            .iter()
+            .any(|s| s.content == "tea" && s.style.add_modifier.contains(Modifier::BOLD)));
+        for width in [8, 16, 18, 22, 30] {
+            let rows = render(s, width);
+            assert!(rows.iter().all(|l| l.width() <= width), "{width}: {rows:?}");
+            let text = rows.iter().map(ToString::to_string).collect::<String>();
+            assert!(text.contains("紅") && text.contains("茶"));
+        }
+    }
+    #[test]
+    fn nested_styles_callouts_footnotes_and_images() {
+        let rows=render("> [!TIP]\n> A **very *good*** ~~old~~ [idea][x].\n\n1. first\n   - child\n\n![alt](pic.jpg) and note[^n]\n\n[^n]: Footnote\n\n[x]: https://example.com",70);
+        let all = rows
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        for part in [
+            "Tip",
+            "A very good old idea.",
+            "   • child",
+            "pic.jpg",
+            "alt",
+            "note[n]",
+            "[n] Footnote",
+        ] {
+            assert!(all.contains(part), "{part}: {all}");
+        }
+        let style = |word: &str| {
+            rows.iter()
+                .flat_map(|l| &l.spans)
+                .find(|s| s.content == word)
+                .unwrap()
+                .style
+                .add_modifier
+        };
+        assert!(style("good").contains(Modifier::BOLD | Modifier::ITALIC));
+        assert!(style("old").contains(Modifier::CROSSED_OUT));
+    }
+    #[test]
+    fn code_wraps_and_highlights_and_unknown_languages_stay_literal() {
+        let rows = render("```rust\nlet x = 32;\n```", 30);
+        assert!(rows[0].to_string().contains("rust"));
+        assert!(
+            rows[1]
+                .spans
+                .iter()
+                .filter_map(|s| s.style.fg)
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                > 2
+        );
+        let rows = render("```madeup\n**raw** verylongword\n```", 11);
+        assert!(rows.iter().all(|l| l.width() <= 11));
+        assert!(rows[1].to_string().contains("**raw**"));
+        assert!(rows.iter().any(|l| l.to_string().contains("word")));
     }
 }

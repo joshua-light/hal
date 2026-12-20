@@ -14,8 +14,8 @@ use ratatui::Frame;
 /// Rows the files list may take before it scrolls.
 const FILES_ROWS: usize = 4;
 
-/// The task editor. Enter breaks a line (on the name it moves to the
-/// description), Tab walks the fields, Ctrl+S saves, Ctrl+E hands the text
+/// The task editor. Enter saves, Shift+Enter breaks a line (on the name it
+/// moves to the description), Tab walks the fields, Ctrl+E hands the text
 /// to `$EDITOR`, Esc saves and closes.
 pub(crate) fn render_task_input(frame: &mut Frame, area: Rect, app: &mut App) {
     let w = area.width.saturating_sub(4).clamp(40, 100).min(area.width);
@@ -65,7 +65,7 @@ pub(crate) fn render_task_input(frame: &mut Frame, area: Rect, app: &mut App) {
         width,
         "what to do",
     );
-    let (desc_rows, desc_cursor) = field_rows(
+    let (desc_rows, desc_cursor) = markdown_rows(
         &editor.description,
         focused(EditorField::Description),
         width,
@@ -101,9 +101,13 @@ pub(crate) fn render_task_input(frame: &mut Frame, area: Rect, app: &mut App) {
         1 => "1 attached".into(),
         n => format!("{} attached", n),
     };
-    let desc_count = match editor.description.text().lines().count() {
-        0 | 1 => String::new(),
-        n => format!("{} lines", n),
+    let desc_count = if focused(EditorField::Description) {
+        editor.markdown.label().to_string()
+    } else {
+        match editor.description.text().lines().count() {
+            0 | 1 => String::new(),
+            n => format!("{} lines", n),
+        }
     };
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(inner.height as usize);
     lines.push(field_label("Name", focused(EditorField::Name), name_hint));
@@ -178,6 +182,32 @@ pub(crate) fn field_rows(
     width: usize,
     placeholder: &str,
 ) -> (Vec<Line<'static>>, usize) {
+    styled_rows(buf, focused, width, placeholder, vec![])
+}
+
+pub(crate) fn markdown_rows(
+    buf: &TextBuffer,
+    focused: bool,
+    width: usize,
+    placeholder: &str,
+) -> (Vec<Line<'static>>, usize) {
+    styled_rows(
+        buf,
+        focused,
+        width,
+        placeholder,
+        crate::ui::markdown::source_styles(buf.text()),
+    )
+}
+
+fn styled_rows(
+    buf: &TextBuffer,
+    focused: bool,
+    width: usize,
+    placeholder: &str,
+    styles: Vec<(std::ops::Range<usize>, Style)>,
+) -> (Vec<Line<'static>>, usize) {
+    let mut styles = styles.into_iter().peekable();
     let text_style = Style::default().fg(Color::Rgb(220, 220, 228));
     let cursor_style = text_style.add_modifier(Modifier::REVERSED);
     if buf.text().is_empty() {
@@ -198,10 +228,23 @@ pub(crate) fn field_rows(
     for (r, range) in ranges.iter().enumerate() {
         let cursor = cursor.filter(|_| r == cursor_row);
         let mut row = Row::default();
+        let mut style = text_style;
         for (i, c) in buf.text()[range.clone()].char_indices() {
+            let at = range.start + i;
+            while styles.peek().is_some_and(|(r, _)| r.end <= at) {
+                styles.next();
+            }
+            let next = styles
+                .peek()
+                .filter(|(r, _)| r.contains(&at))
+                .map_or(text_style, |(_, s)| *s);
+            if next != style {
+                row.flush(style);
+                style = next;
+            }
             let shown = if c == '\t' { ' ' } else { c };
             if cursor == Some(range.start + i) {
-                row.flush(text_style);
+                row.flush(style);
                 row.spans
                     .push(Span::styled(shown.to_string(), cursor_style));
             } else {
@@ -209,10 +252,10 @@ pub(crate) fn field_rows(
             }
         }
         if cursor == Some(range.end) {
-            row.flush(text_style);
+            row.flush(style);
             row.spans.push(Span::styled(" ", cursor_style));
         }
-        rows.push(row.finish(text_style));
+        rows.push(row.finish(style));
     }
     (rows, cursor_row)
 }
@@ -264,7 +307,7 @@ mod task_input_tests {
             app.enter_task_input();
             assert_eq!(app.view, View::TaskInput);
             let out = render(&mut app, 90, 30);
-            for want in ["New task", "Name", "Description", "Files", "ctrl+s:save"] {
+            for want in ["New task", "Name", "Description", "Files", "enter:save"] {
                 assert!(out.contains(want), "{want}:\n{out}");
             }
         });
@@ -281,7 +324,7 @@ mod task_input_tests {
             let out = render(&mut app, 80, 24);
             assert!(out.contains("line 60"), "tail:\n{out}");
             assert!(!out.contains("line 1 "), "head scrolled away:\n{out}");
-            assert!(out.contains("ctrl+s:save"), "footer stays:\n{out}");
+            assert!(out.contains("enter:save"), "footer stays:\n{out}");
 
             // Back at the top, the head shows again.
             for _ in 0..60 {

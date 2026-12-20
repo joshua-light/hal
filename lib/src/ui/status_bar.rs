@@ -31,7 +31,7 @@ fn typing_hints(app: &App) -> String {
     };
     let release = keymap::key_for(maps.pane, PaneKey::Release);
     match app.view {
-        View::ConfirmClose => keymap::hints(maps.confirm_close),
+        View::ConfirmClose | View::ConfirmDeleteTask => keymap::hints(maps.confirm_close),
         View::ModelPicker
             if app
                 .model_picker
@@ -110,10 +110,15 @@ pub(super) fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
             // status bar is one row, no wrap). The Space chip is rendered
             // separately *ahead* of this string below so it is never the
             // first thing clipped.
+            View::Grid if app.current_tab == Tab::Notes && app.notes.modal() => {
+                app.notes.hints(app.keys)
+            }
             View::Grid => on_tab(match app.current_tab {
+                Tab::Notes => keymap::hints(maps.notes),
                 Tab::Tasks => keymap::hints(maps.board),
                 Tab::Sessions => keymap::hints(maps.sessions),
                 Tab::Metrics => keymap::hints(maps.metrics),
+                Tab::Resources => keymap::hints(maps.resources),
                 Tab::Agents => agents::hints(app),
                 Tab::Inbox => keymap::hints(maps.inbox),
             }),
@@ -209,7 +214,13 @@ pub(super) fn render_status_bar(frame: &mut Frame, area: Rect, app: &App) {
 /// when the cursor is on them, the editor's otherwise.
 fn task_page_hints(app: &App) -> String {
     let maps = app.keys.maps();
-    let editor = keymap::hints(maps.task_editor);
+    use crate::keymap::{EditorKey, Hint};
+    let editor = keymap::hints_with(maps.task_editor, "  ", |k| match k {
+        EditorKey::Save => Hint::As("save & back"),
+        // Does what Enter does; the docs name it.
+        EditorKey::Close => Hint::Skip,
+        _ => Hint::Keep,
+    });
     match app.tasks.editor.field {
         crate::app::EditorField::Attachments => {
             format!("{}  {}", keymap::hints(maps.task_info), editor)

@@ -30,7 +30,10 @@ pub(super) fn map_tasks_command(app: &App, key: &KeyEvent) -> Option<Command> {
             if matches!(
                 keymap::resolve(maps.task_editor, key),
                 Some(EditorKey::Save | EditorKey::Close)
-            ) =>
+            ) && !(app.tasks.editor.field == EditorField::Description
+                && app.tasks.editor.markdown.modal
+                && !app.tasks.editor.markdown.normal
+                && keymap::resolve(maps.task_editor, key) == Some(EditorKey::Close)) =>
         {
             T::SubmitInput
         }
@@ -72,6 +75,18 @@ pub(super) fn handle(app: &mut App, key: KeyEvent) -> bool {
     }
 }
 
+/// The delete confirmation: the same `y`/`n` as closing a session.
+pub(super) fn handle_confirm_delete(app: &mut App, key: KeyEvent) {
+    use hal_lib::keymap::ConfirmKey;
+    match keymap::resolve(app.keys.maps().confirm_close, &key) {
+        Some(ConfirmKey::Yes) => {
+            app.execute(Command::Tasks(TasksCommand::ConfirmDelete));
+        }
+        Some(ConfirmKey::No) => app.cancel_task_delete(),
+        None => {}
+    }
+}
+
 /// Whether the task page has the keyboard with its cursor on the
 /// attachments, where letters act instead of type.
 fn on_attachments(app: &App) -> bool {
@@ -108,20 +123,27 @@ fn task_info(app: &mut App, action: TaskInfoKey) {
 
 /// Typing in the task editor, in its popup or in place on the task page.
 /// Up and down leave a field from its first or last line, so the fields
-/// read as one page. Esc saves, as Ctrl+S does, and closes: on the page it
-/// gives the keyboard back to the list.
+/// read as one page. Enter and Esc both save and close: on the page they
+/// give the keyboard back to the list.
 fn task_editor(app: &mut App, key: KeyEvent) -> bool {
     use EditorKey as K;
     let on_page = app.view == View::TaskInfo;
     let action = typed(app.keys.maps().task_editor, &key);
     let editor = &mut app.tasks.editor;
+    if editor.field == EditorField::Description {
+        let (key, text) = match action {
+            Typed::Do(k) => (Some(k), None),
+            Typed::Char(c) => (None, Some(c)),
+            Typed::Nothing => (None, None),
+        };
+        if editor.markdown.handle(&mut editor.description, key, text) {
+            return true;
+        }
+    }
     let last = matches!(editor.field, EditorField::Files | EditorField::Attachments);
     match action {
-        Typed::Do(K::Close) if on_page => app.close_task_info(),
-        Typed::Do(K::Save) if on_page => {
-            let msg = app.save_task_page();
-            app.set_status(msg);
-        }
+        Typed::Do(K::Save | K::Close) if on_page => app.close_task_info(),
+        Typed::Do(K::Normal | K::Undo | K::Redo | K::Link | K::Preview | K::Discard) => {}
         Typed::Do(K::External) => app.request_external_edit(),
         Typed::Do(K::NextField) => editor.next_field(),
         Typed::Do(K::PrevField) => editor.prev_field(),
@@ -188,15 +210,35 @@ fn edit_buffer(app: &mut App, key: KeyEvent) -> bool {
     true
 }
 
-/// Ctrl+E in the task editor: write the editor out as Markdown, hand the
+/// Ctrl+E in the task or note editor: write the editor out as Markdown, hand the
 /// terminal to `$VISUAL`/`$EDITOR`, and read what it saved back into the
-/// editor, which stays open so Ctrl+S still decides. The key handler runs
+/// editor, which stays open until the user saves. The key handler runs
 /// on the input loop's own task, so nothing else reads the terminal while
 /// the editor has it.
 pub(crate) fn run_external_editor(app: &mut App, terminal: &mut crate::term::Term) {
+    let note = std::mem::take(&mut app.notes.external_edit);
     app.tasks.external_edit = false;
-    let path = std::env::temp_dir().join(format!("hal-task-{}.md", std::process::id()));
-    if let Err(e) = std::fs::write(&path, app.tasks.editor.to_markdown()) {
+    let markdown = if note {
+        app.notes.external_text().unwrap_or_default().to_string()
+    } else {
+        app.tasks.editor.to_markdown()
+    };
+    // Personal Markdown must not go to a predictable, world-readable file.
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let dir = match builder.prefix("hal-editor-").tempdir() {
+        Ok(dir) => dir,
+        Err(err) => {
+            app.set_error(format!("editor: {err}"));
+            return;
+        }
+    };
+    let path = dir.path().join(if note { "note.md" } else { "task.md" });
+    if let Err(e) = std::fs::write(&path, markdown) {
         app.set_status(format!("editor: write {}: {}", path.display(), e));
         return;
     }
@@ -217,9 +259,10 @@ pub(crate) fn run_external_editor(app: &mut App, terminal: &mut crate::term::Ter
     });
     match ran {
         Ok(Ok(status)) if status.success() => match std::fs::read_to_string(&path) {
+            Ok(text) if note => app.notes.apply_external(&text),
             Ok(text) => {
                 app.tasks.editor.apply_markdown(&text);
-                app.set_status("back from the editor: ctrl+s saves".into());
+                app.set_status("back from the editor: enter saves".into());
             }
             Err(e) => app.set_status(format!("editor: read back: {}", e)),
         },
@@ -230,7 +273,6 @@ pub(crate) fn run_external_editor(app: &mut App, terminal: &mut crate::term::Ter
         Ok(Err(e)) => app.set_status(format!("could not run {}: {}", program, e)),
         Err(e) => app.set_status(format!("terminal: {}", e)),
     }
-    let _ = std::fs::remove_file(&path);
 }
 
 /// Read the host clipboard and attach its text to the focused card as a
@@ -317,6 +359,45 @@ mod tests {
             press(&app, KeyCode::Esc),
             Some(Command::Tasks(TasksCommand::ClearFilter))
         );
+    }
+
+    #[test]
+    fn task_markdown_supports_modal_edits_without_closing_the_popup() {
+        let mut app = on_board(Scheme::Vim);
+        app.enter_task_input();
+        app.tasks.editor.field = EditorField::Description;
+        app.paste_into_input("你好 world");
+        assert!(handle(
+            &mut app,
+            KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL)
+        ));
+        for c in "0cwHello".chars() {
+            assert!(handle(&mut app, KeyEvent::from(KeyCode::Char(c))));
+        }
+        assert_eq!(app.tasks.editor.description.text(), "Hello world");
+        assert_eq!(press(&app, KeyCode::Esc), None);
+        handle(&mut app, KeyEvent::from(KeyCode::Esc));
+        assert!(app.tasks.editor.markdown.normal);
+        assert_eq!(
+            press(&app, KeyCode::Esc),
+            Some(Command::Tasks(TasksCommand::SubmitInput))
+        );
+    }
+
+    #[test]
+    fn notes_prompt_takes_global_keys_as_text() {
+        let mut app = on_board(Scheme::Vim);
+        app.current_tab = Tab::Notes;
+        app.notes_key(KeyEvent::from(KeyCode::Char('n')));
+        assert!(app.types_text());
+        for code in [
+            KeyCode::Char('q'),
+            KeyCode::Char(','),
+            KeyCode::Char('K'),
+            KeyCode::Tab,
+        ] {
+            assert_eq!(press(&app, code), None);
+        }
     }
 
     // Esc in the editor popup saves like Ctrl+S: a typed task is never

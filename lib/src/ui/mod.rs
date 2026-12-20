@@ -10,7 +10,7 @@
 //! - `tasks`, `sessions`, `agents`, `inbox`, `metrics`: one module per tab
 //!   body
 //! - `artifacts`: task attachment labels for the task page
-//! - `markdown`: task descriptions rendered for the terminal
+//! - `markdown`: shared rendering for notes, task descriptions and inbox threads
 
 pub mod agents;
 pub mod artifacts;
@@ -18,10 +18,12 @@ mod chrome;
 pub mod common;
 mod hints;
 mod inbox;
-mod markdown;
+pub(crate) mod markdown;
 pub mod metrics;
+mod notes;
 pub mod palette;
 pub mod popups;
+mod resources;
 pub mod sessions;
 mod split;
 mod status_bar;
@@ -69,10 +71,12 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     render_title_bar(frame, chunks[0], app);
     render_tab_strip(frame, chunks[1], app);
     match app.current_tab {
+        Tab::Notes => notes::render(frame, chunks[2], &mut app.notes, app.keys),
         Tab::Tasks => tasks::render_tasks_body(frame, chunks[2], app),
         Tab::Sessions => sessions::render_sessions_body(frame, chunks[2], app),
         Tab::Agents => agents::render_agents_body(frame, chunks[2], app),
         Tab::Inbox => inbox::render_inbox_body(frame, chunks[2], app),
+        Tab::Resources => resources::render_resources_body(frame, chunks[2], app),
         Tab::Metrics => metrics::render_metrics_body(frame, chunks[2], app),
     }
     render_status_bar(frame, chunks[3], app);
@@ -81,6 +85,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         View::Popup => sessions::render_popup(frame, frame.area(), app),
         View::LiveTail => popups::render_live_tail(frame, frame.area(), app),
         View::ConfirmClose => popups::render_confirm_close(frame, frame.area(), app),
+        View::ConfirmDeleteTask => popups::render_confirm_delete_task(frame, frame.area(), app),
         View::ModelPicker => popups::render_model_picker(frame, frame.area(), app),
         View::AgentPicker => popups::render_agent_picker(frame, frame.area(), app),
         View::RespawnPicker => popups::render_respawn_picker(frame, frame.area(), app),

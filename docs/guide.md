@@ -5,6 +5,124 @@ behave. Keys are named as the default IDE scheme has them; see
 [keybindings.md](keybindings.md) for both schemes; for settings see
 [configuration.md](configuration.md); for verb syntax run `hal help <verb>`.
 
+## Notes
+
+From Sessions, press `Tab` for Notes. Press `Ctrl+N` (`a` or `n` in Vim),
+type a title, then `Enter` to start writing. `F1` or `Ctrl+S` saves and
+returns to the outline. `c` adds a subpage under the selection. Use `i` to
+search over 6,800 Material Design icons by name (requires a Nerd Font v3).
+
+Like Tasks, Notes shows the outline on the left and one page on the right.
+Press `f` or click the page to edit its Markdown in place. Returning to the
+outline displays the formatted note. On narrow screens only the focused
+side is shown. See [Notes keys](keybindings.md#notes) for Vim editing,
+search, moving branches, archiving and restoring.
+
+A page can sit under one parent and still belong to several topics. While
+writing, press `Ctrl+P`, search for a page and press `Enter` to insert a
+relative Markdown link. Back in the outline, `b` shows outgoing links and
+backlinks. Links follow the page through moves and renames; their visible
+text stays as written.
+
+### Writing and reading Markdown
+
+Notes, task descriptions and Inbox threads share a CommonMark parser with
+GitHub-style tables, checklists, strikethrough, alerts, footnotes and links.
+Tables align and wrap cells, switching to labelled fields on narrow screens.
+Fenced code uses the language after the opening backticks for highlighting;
+unknown languages stay literal. Images are shown as references, not fetched.
+HTML is inert. Source line breaks are preserved for terminal readability.
+
+`Ctrl+G` while writing a note toggles live preview in the **same panel**.
+The block under the cursor stays editable Markdown, with the rest rendered.
+A whole table, list or fenced block is edited together. Toggle again for
+plain source with syntax colors. The choice lasts for the current run.
+
+Try pasting this in a page called `Coffee`:
+
+```markdown
+# Brewing
+
+> [!TIP]
+> Grind just before brewing.
+
+| Method | Coffee | Water |
+| :--- | ---: | ---: |
+| Filter | 15 g | 250 g |
+| Espresso | 18 g | 36 g |
+
+- [ ] Compare both methods #coffee
+
+See [[Coffee#Brewing|the recipe]].
+```
+
+While reading, `o` jumps to headings or footnotes, `z` folds a section
+until its next peer or parent heading, and `Space` picks a checkbox to
+toggle. Clicking a checkbox also toggles it. Only the Markdown marker changes.
+`t` lists tags across pages, excluding code examples. `b` follows links,
+including `[[Page]]`, `[[Page#Heading]]` and `[local](#heading)`; `Alt+Left`
+and `Alt+Right` go back and forward. HTTP(S) links open externally only
+when chosen. Wiki links use unique titles, so use the stable `Ctrl+P` links
+when names may change. A `?` marks a missing or ambiguous destination.
+
+### Trash
+
+In the outline, press `x`, then `y` to move the selected note and **all its
+children**, including collapsed branches, to Trash. The confirmation shows
+how many notes will move. `n`, `Esc` or `q` cancels.
+
+Press `R` (`u` in Vim or `Ctrl+Z` in IDE also works), search by the name of
+a note or one of its children, then press `Enter` to restore the whole
+branch. It returns to its original parent when available, otherwise to the
+root. Children deleted separately keep their own deadlines.
+
+Trash retains notes for 30 days. The next time Notes opens or reloads
+(`F5`) after that deadline, hal permanently removes the expired entries
+and their Markdown files. Older archives without deletion dates remain
+restorable and aren't automatically purged.
+
+### Git sync
+
+Enable [the optional Git remote](configuration.md#notes--optional-git-sync)
+on each computer. Back up existing notebooks first. Initial sync combines
+both sides by page ID, not title. An empty repository is fine. Use one repo
+and branch for all devices; switching destinations publishes the local
+notebook to the new destination, not a separate notebook.
+
+The TUI checks on startup, after changes and periodically. `F5` reloads and
+requests sync. The bottom of the sidebar reports pending, syncing, success
+or retry. Open editors and pickers defer incoming changes. Saves work offline:
+the next successful check reconciles the files on disk, including after a
+restart. There is no separate daemon while hal is closed.
+
+- Different pages, independent metadata changes and non-overlapping lines
+  merge automatically. Concurrent competing orders prefer the remote order.
+  A move that would create a cycle or hide a new page under Trash is repaired
+  by moving a page to the root.
+- When both sides change the same text, the incoming version stays at the
+  original ID. Search `/` for `sync conflict` to find the local copy, merge
+  what you want into the original and trash the copy. Editing against a
+  deletion also preserves a visible copy. hal never inserts Git conflict
+  markers in a note.
+- hal never force-pushes. A push race retries on the next check. A rewritten
+  or missing previously synced branch, an invalid notebook or an unrecognized
+  file inside `hal-notes/` stops sync. Fix the remote and press `F5`.
+- Deletion and restoration propagate. The 30-day Trash deadline removes the
+  current files, **not** commits already stored in Git history. Keep your
+  repository private and use only trusted collaborators.
+
+### Storage
+
+Pages are plain `~/.hal/notes/<id>.md` files. `tree.json` stores their
+order, titles, icons, parent IDs and Trash metadata separately. This leaves
+room for other indexes over the same pages without rearranging your tree.
+The notebook is independent of task attachments and `hal board notes`.
+There is no authorship check or automatic sharing with agents.
+
+`F5` in the outline reloads from disk. If another editor changed a page
+while you were writing, hal keeps your editor open and writes a separate
+`*.draft.md` recovery copy instead of overwriting the other version.
+
 ## Tasks board
 
 The board has four columns: To-Do, In Progress, Review and Done. A fifth,
@@ -66,7 +184,7 @@ estimate at the Metrics tab's rates, and a model without known pricing shows
 
 Columns sort by priority first (P1–P4). A card has a name, a Markdown
 description and attachments. The editor (`Ctrl+N`/`a` adds, `e` edits) has a
-field for each: `Enter` breaks a line, `Tab` moves on, `Ctrl+S` saves and
+field for each: `Enter` saves, `Shift+Enter` breaks a line, `Tab` moves on and
 `Ctrl+E` opens the card in `$EDITOR`. The name reads `#tag` and `!1`–`!4`, so
 `fix the parser #bug !1` makes a tagged P1 card; a card with no name shows
 its description's first line. The description is saved as

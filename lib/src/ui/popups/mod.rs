@@ -5,7 +5,7 @@
 //! - `list_pickers`: agent, respawn and task-kind pickers
 //! - `task_input`: add/rename-task popup with its context box
 //! - `line_inputs`: attach and tags editors
-//! - `confirm_close`: close-terminal confirmation
+//! - `confirm_close`: close-terminal and delete-task confirmations
 //! - `settings`: the settings window
 //! - `tmux_pane`: embedded tmux pane
 //! - `live_tail`: live transcript tail
@@ -24,7 +24,7 @@ mod tmux_pane;
 mod transcript;
 mod widgets;
 
-pub(crate) use confirm_close::render_confirm_close;
+pub(crate) use confirm_close::{render_confirm, render_confirm_close, render_confirm_delete_task};
 pub(crate) use folder_picker::{render_folder_picker, render_gh_create_input};
 pub(crate) use fuzzy_pickers::{
     render_model_picker, render_session_finder, render_task_link_picker,
@@ -35,5 +35,5 @@ pub(crate) use list_pickers::{
 };
 pub(crate) use live_tail::render_live_tail;
 pub(crate) use settings::render_settings;
-pub(crate) use task_input::{field_label, field_rows, render_task_input};
+pub(crate) use task_input::{field_label, field_rows, markdown_rows, render_task_input};
 pub(crate) use tmux_pane::render_tmux_pane;

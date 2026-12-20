@@ -40,7 +40,7 @@ impl App {
         true
     }
 
-    /// Ctrl+S on the page: write the name and description, keep editing.
+    /// The page's edits: write the name and description, keep editing.
     /// Returns the status line.
     pub fn save_task_page(&mut self) -> String {
         let Some(id) = self.tasks.editor.editing.clone() else {

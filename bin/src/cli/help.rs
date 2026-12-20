@@ -117,6 +117,7 @@ const RESOURCE_HELP: &str = r#"hal resource
   accounts [--refresh]                      Show account health and quota windows
   list                                      Resources, who holds each, and the queue
   claim NAME... [--wait SECONDS]            (in a session) the complete set the work needs
+    [--skill NAME]                          credit the hold to the skill that needs it
   release [NAME...] [--as NAME]             (in a session) hand back, or stop waiting
                                             for, some or all of it
   select --kind KIND --role ROLE            Preview a capacity-aware allocation

@@ -58,6 +58,7 @@ pub(crate) async fn run(terminal: &mut Term, frame_bytes: Arc<AtomicU64>) -> io:
     workers::spawn_session_scanner(scan_tx.clone(), detail_rx);
     workers::spawn_task_stats(scan_tx.clone());
     workers::spawn_inbox(scan_tx.clone());
+    let mut notes_sync = app::notes::sync::Scheduler::new(config::get().notes.clone());
 
     // Capture only while the keyboard is in an embedded tmux pane so the
     // host terminal's native wheel scroll keeps working elsewhere.
@@ -87,6 +88,7 @@ pub(crate) async fn run(terminal: &mut Term, frame_bytes: Arc<AtomicU64>) -> io:
             redraw.dirty = true;
         }
 
+        redraw.dirty |= notes_sync.tick(&mut app);
         let want_mouse = app.wants_mouse();
         if want_mouse != mouse_captured {
             let backend = terminal.backend_mut();
@@ -184,6 +186,7 @@ pub(crate) async fn run(terminal: &mut Term, frame_bytes: Arc<AtomicU64>) -> io:
         }
 
         if app.should_quit {
+            notes_sync.finish(&mut app).await;
             app.log_state_dump();
             break;
         }

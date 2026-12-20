@@ -36,7 +36,7 @@ impl App {
             Tab::Sessions => self.sessions.layout == SessionsLayout::Split,
             Tab::Tasks => self.tasks.layout == TasksLayout::Split,
             Tab::Agents | Tab::Inbox => true,
-            Tab::Metrics => false,
+            Tab::Notes | Tab::Resources | Tab::Metrics => false,
         }
     }
 
@@ -50,6 +50,16 @@ impl App {
     /// page that already has the keyboard does. The dock's pane takes the
     /// wheel over it even without the keyboard.
     pub fn mouse(&mut self, ev: MouseEvent) -> Vec<Effect> {
+        if self.view == View::Grid && self.current_tab == Tab::Notes {
+            match self.notes.mouse(ev, self.clicked_tab(ev).is_some()) {
+                Ok(true) => return Vec::new(),
+                Ok(false) => {}
+                Err(e) => {
+                    self.set_error(format!("Notes: {e}"));
+                    return Vec::new();
+                }
+            }
+        }
         if self.view == View::TaskInput {
             self.editor_mouse(ev);
             return Vec::new();
@@ -215,7 +225,14 @@ impl App {
                 }
                 session.is_some()
             }
-            Tab::Agents | Tab::Inbox | Tab::Metrics => false,
+            Tab::Resources => {
+                let card = render.resource_cards.at(x, y);
+                if let Some(index) = card {
+                    self.resources.selected = index;
+                }
+                card.is_some()
+            }
+            Tab::Notes | Tab::Agents | Tab::Inbox | Tab::Metrics => false,
         }
     }
 
@@ -251,7 +268,7 @@ impl App {
                     self.tasks.focus(col, row);
                 }
             }
-            Tab::Metrics => {}
+            Tab::Notes | Tab::Resources | Tab::Metrics => {}
         }
     }
 
@@ -263,7 +280,7 @@ impl App {
                 true
             }
             Tab::Tasks => self.enter_task_info(),
-            Tab::Inbox | Tab::Metrics => false,
+            Tab::Inbox | Tab::Notes | Tab::Resources | Tab::Metrics => false,
         }
     }
 }

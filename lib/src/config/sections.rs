@@ -16,6 +16,24 @@ pub struct ProjectsConfig {
     _default_orchestrator_agent: Option<IgnoredAny>,
 }
 
+/// `[notes]`: a blank repository disables all Git activity.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NotesConfig {
+    pub repo: String,
+    pub branch: String,
+    pub sync_interval_secs: u64,
+}
+impl Default for NotesConfig {
+    fn default() -> Self {
+        Self {
+            repo: String::new(),
+            branch: "main".into(),
+            sync_interval_secs: 60,
+        }
+    }
+}
+
 /// `[tasks]` — the personal board's own knobs.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]

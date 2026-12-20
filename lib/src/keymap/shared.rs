@@ -34,26 +34,42 @@ pub(super) const TEXT_INPUT: Keymap<TextKey> = &[
     bind!(TextKey::Erase, [BKSP]),
 ];
 
-/// The task editor, in its popup and in place on the task page. Enter
-/// breaks a line, so saving takes a chord: Ctrl+S everywhere, Ctrl+Enter
-/// where the kitty protocol tells it from Enter. Esc saves too, and closes.
-pub(super) const TASK_EDITOR: Keymap<EditorKey> = &[
-    bind!(EditorKey::Save, [ctrl(ch('s')), ctrl(ENTER)], "ctrl+s" => "save"),
-    bind!(EditorKey::NextField, [TAB], "tab" => "field"),
-    bind!(EditorKey::PrevField, [BACKTAB]),
-    bind!(EditorKey::External, [ctrl(ch('e'))], "ctrl+e" => "$EDITOR"),
+// Notes and task descriptions share editing commands, but Enter saves a
+// task and inserts a newline in a note. Keep their overrides independent.
+macro_rules! editor {
+    ($($extra:expr),+ $(,)?) => { &[
+        $($extra,)+
+        bind!(EditorKey::Normal, [ctrl(ch('o'))], "vim"),
+        bind!(EditorKey::Undo, [ctrl(ch('z'))]),
+        bind!(EditorKey::Redo, [ctrl(ch('r'))]),
+        bind!(EditorKey::NextField, [TAB], "tab" => "field"),
+        bind!(EditorKey::PrevField, [BACKTAB]),
+        bind!(EditorKey::External, [ctrl(ch('e'))], "ctrl+e" => "$EDITOR"),
+        bind!(EditorKey::Left, [LEFT]),
+        bind!(EditorKey::Right, [RIGHT]),
+        bind!(EditorKey::Up, [UP]),
+        bind!(EditorKey::Down, [DOWN]),
+        bind!(EditorKey::Home, [HOME]),
+        bind!(EditorKey::End, [END]),
+        bind!(EditorKey::PageUp, [PGUP]),
+        bind!(EditorKey::PageDown, [PGDN]),
+        bind!(EditorKey::Erase, [BKSP]),
+        bind!(EditorKey::Delete, [DEL]),
+    ] };
+}
+
+pub(super) const TASK_EDITOR: Keymap<EditorKey> = editor![
+    bind!(EditorKey::Save, [ENTER, ctrl(ch('s'))], "enter" => "save"),
+    bind!(EditorKey::Newline, [shift(ENTER), alt(ENTER)], "shift+enter" => "new line"),
     bind!(EditorKey::Close, [ESC, F1], "esc/F1" => "save & close"),
-    bind!(EditorKey::Newline, [ENTER]),
-    bind!(EditorKey::Left, [LEFT]),
-    bind!(EditorKey::Right, [RIGHT]),
-    bind!(EditorKey::Up, [UP]),
-    bind!(EditorKey::Down, [DOWN]),
-    bind!(EditorKey::Home, [HOME]),
-    bind!(EditorKey::End, [END]),
-    bind!(EditorKey::PageUp, [PGUP]),
-    bind!(EditorKey::PageDown, [PGDN]),
-    bind!(EditorKey::Erase, [BKSP]),
-    bind!(EditorKey::Delete, [DEL]),
+];
+pub(super) const NOTE_EDITOR: Keymap<EditorKey> = editor![
+    bind!(EditorKey::Save, [F1, ctrl(ch('s'))], "save & back"),
+    bind!(EditorKey::Close, [ESC], "normal/back"),
+    bind!(EditorKey::Newline, [ENTER, shift(ENTER), alt(ENTER)]),
+    bind!(EditorKey::Preview, [ctrl(ch('g'))], "live preview"),
+    bind!(EditorKey::Link, [ctrl(ch('p'))], "link"),
+    bind!(EditorKey::Discard, [ctrl(ch('d'))], "discard"),
 ];
 
 pub(super) const CONFIRM_CLOSE: Keymap<ConfirmKey> = &[

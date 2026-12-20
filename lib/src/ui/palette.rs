@@ -93,6 +93,9 @@ pub(crate) fn unfocused_handoff_row_bg() -> Color {
     theme().unfocused_handoff_row
 }
 
+/// Titles in the Tasks and Notes sidebars.
+pub(crate) const SIDEBAR_TEXT: Color = Color::Rgb(210, 210, 220);
+
 /// Low-priority/dim body text and footers.
 pub(crate) const DIM_TEXT: Color = Color::Rgb(110, 110, 130);
 

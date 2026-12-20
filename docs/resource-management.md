@@ -69,7 +69,7 @@ doing the work knows that: a Grafana check and an on-device test are both
 nothing and claims what it needs:
 
 ```sh
-hal resource claim android --wait 300   # the complete set the work needs
+hal resource claim android --wait 300 --skill device-test   # the complete set the work needs
 hal resource release [NAME...] [--as NAME]   # as soon as it is done, or to stop waiting
 hal resource list                       # who holds what, and the queue
 ```
@@ -113,6 +113,39 @@ an agent's commands do not always come from the one that claimed — `--as`
 finds the guest by the name it claimed under instead. A release names what it
 hands back and what it no longer waits for alike, so a claim still in the
 queue is withdrawn by the same command that would have handed it back.
+
+## Usage history
+
+The broker keeps a ledger of every hold, so the TUI's **Resources** tab can
+show how well each resource is used. Every save compares the new state with
+`~/.hal/resources/holdings.json`, the holds and queued claims of the last
+save, and appends each one that ended to `ledger.jsonl`:
+
+```json
+{"type": "hold", "resource": "android", "holder": "tk-12", "who": "worker",
+ "kind": "tps", "role": "verification", "skill": "device-test",
+ "start": 1796700000.0, "end": 1796703600.0, "waited": 240.0,
+ "ended": "exit", "idle": 1500.0, "tools": 42}
+```
+
+- `ended` is `release` when the session handed it back, `exit` when the
+  session ended still holding it. A queued claim taken back is a
+  `"type": "wait"` line, `ended` `withdrawn` or `exit`.
+- `idle` is the time no tool ran: gaps over two minutes between one tool's
+  end and the next one's start, plus the time from the last tool to the
+  release. The broker's hook sees both ends of every tool call, so a long
+  build counts as busy. It is `null` for guests, which have no hook.
+- `skill` is the `--skill` the claim named. Without one the tab credits the
+  hold to the worker's kind and role, or the guest's name.
+
+The first save after an upgrade seeds the ledger from the workers' own
+events. Guests left no history, and holds from then have no idle time.
+
+The tab shows each resource as a card: its border says free, held or
+queued on, its chip how busy the window was, and its chart when. The
+selected resource opens below: who held it and for how long, and advice
+when a holder sat idle on it (claim later, release sooner), never released
+it (add `hal resource release`), or kept others waiting.
 
 ## Replacement from the transcript
 

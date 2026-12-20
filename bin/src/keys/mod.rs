@@ -30,6 +30,7 @@ mod inbox;
 mod metrics;
 mod pane;
 mod pickers;
+mod resources;
 mod sessions;
 mod settings;
 mod tasks;
@@ -63,7 +64,7 @@ pub(super) fn typed<A: Copy>(map: Keymap<A>, key: &KeyEvent) -> Typed<A> {
 /// keep the two apart.
 pub(super) fn map_command(app: &App, key: &KeyEvent) -> Option<Command> {
     let maps = app.keys.maps();
-    let on_grid = app.view == View::Grid;
+    let on_grid = app.view == View::Grid && !(app.current_tab == Tab::Notes && app.notes.modal());
     tasks::map_tasks_command(app, key)
         .or_else(|| harness::map_harness_command(app, key))
         .or_else(|| inbox::map_inbox_command(app, key))
@@ -108,6 +109,7 @@ pub(crate) async fn handle_key(
 fn is_stray_vim_key(app: &App, key: &KeyEvent) -> bool {
     app.keys == Scheme::Ide
         && app.view == View::Grid
+        && !(app.current_tab == Tab::Notes && app.notes.modal())
         && matches!(key.code, KeyCode::Char(c) if matches!(c, 'j' | 'k'))
         && !key
             .modifiers
@@ -118,13 +120,16 @@ fn is_stray_vim_key(app: &App, key: &KeyEvent) -> bool {
 /// handler.
 fn handle_view_key(app: &mut App, key: KeyEvent, scan_tx: &mpsc::Sender<ScanMsg>) {
     let on_metrics = app.view == View::Grid && app.current_tab == Tab::Metrics;
+    let on_resources = app.view == View::Grid && app.current_tab == Tab::Resources;
     if tasks::handle(app, key) {
         return;
     }
     // Every view's arms are disjoint, so routing on the view first keeps
     // each view's own arm order.
     match app.view {
+        View::Grid if app.current_tab == Tab::Notes => app.notes_key(key),
         View::Grid if on_metrics => metrics::handle(app, key, scan_tx),
+        View::Grid if on_resources => resources::handle(app, key),
         View::TmuxPane | View::Dock => pane::handle(app, key),
         View::ConfirmClose => sessions::handle_confirm_close(app, key),
         View::FolderPicker => folder_picker::handle(app, key),
@@ -133,6 +138,7 @@ fn handle_view_key(app: &mut App, key: KeyEvent, scan_tx: &mpsc::Sender<ScanMsg>
         View::AgentPicker => pickers::agent(app, key),
         View::RespawnPicker => pickers::respawn(app, key),
         View::TaskKindPicker => pickers::task_kind(app, key),
+        View::ConfirmDeleteTask => tasks::handle_confirm_delete(app, key),
         View::TaskLinkPicker => pickers::task_link(app, key),
         View::SessionFinder => sessions::handle_finder(app, key),
         View::RenameSession => sessions::handle_rename(app, key),
@@ -178,6 +184,7 @@ mod tests {
             ("keys/pickers.rs", include_str!("pickers.rs")),
             ("keys/sessions.rs", include_str!("sessions.rs")),
             ("keys/settings.rs", include_str!("settings.rs")),
+            ("keys/resources.rs", include_str!("resources.rs")),
             ("keys/tasks.rs", include_str!("tasks.rs")),
             (
                 "event_loop/input.rs",
@@ -211,6 +218,6 @@ mod tests {
     fn the_check_covers_every_handler_file() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/keys");
         let count = std::fs::read_dir(dir).unwrap().count();
-        assert_eq!(count, 10, "add the new file to no_handler_names_a_key");
+        assert_eq!(count, 11, "add the new file to no_handler_names_a_key");
     }
 }

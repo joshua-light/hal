@@ -72,11 +72,16 @@ impl TextBuffer {
         }
     }
 
-    fn line_start(&self) -> usize {
+    pub(crate) fn replace_range(&mut self, range: Range<usize>, replacement: &str) {
+        self.cursor = range.start + replacement.len();
+        self.text.replace_range(range, replacement);
+    }
+
+    pub(crate) fn line_start(&self) -> usize {
         self.text[..self.cursor].rfind('\n').map_or(0, |i| i + 1)
     }
 
-    fn line_end(&self) -> usize {
+    pub(crate) fn line_end(&self) -> usize {
         self.text[self.cursor..]
             .find('\n')
             .map_or(self.text.len(), |i| self.cursor + i)
@@ -226,6 +231,7 @@ pub struct TaskEditor {
     pub name: TextBuffer,
     /// Markdown, any number of lines.
     pub description: TextBuffer,
+    pub markdown: crate::app::markdown_edit::MarkdownEdit,
     /// Paths or URLs to attach on save, one per line.
     pub files: TextBuffer,
     pub field: EditorField,
@@ -251,6 +257,7 @@ impl TaskEditor {
         Self {
             name: TextBuffer::new(name),
             description: TextBuffer::new(&t.prompt),
+            markdown: Default::default(),
             files: TextBuffer::default(),
             field,
             editing: Some(t.task_id.clone()),
@@ -303,8 +310,8 @@ impl TaskEditor {
         }
     }
 
-    /// Enter: a new line in the description or the files list; on the name
-    /// it moves on to the description, as the name is one line.
+    /// Shift+Enter: a new line in the description or the files list; on the
+    /// name it moves on to the description, as the name is one line.
     pub fn newline(&mut self) {
         match self.field {
             EditorField::Name => self.field = EditorField::Description,
@@ -323,6 +330,9 @@ impl TaskEditor {
         }
         let keep = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
         let clean: String = text.chars().filter(keep).collect();
+        if self.field == EditorField::Description {
+            self.markdown.checkpoint(&self.description);
+        }
         self.buffer().insert_str(&clean);
     }
 
@@ -393,6 +403,7 @@ impl TaskEditor {
                 body = &rest[body_at..];
             }
         }
+        self.markdown.checkpoint(&self.description);
         self.description = TextBuffer::new(body.trim_end());
     }
 }

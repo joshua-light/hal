@@ -26,6 +26,9 @@ function) to `hal-new` yourself: until you do, new sessions exit at once.
   works, green when it is done and waits for you, blue when it asks a
   question, gray when it idles or is on hold. Spawn, attach, resume, rename,
   link to a task, or continue on another account.
+- **[Notes](docs/guide.md#notes)**: a personal tree of Markdown pages with
+  searchable icons, links and backlinks. Write in place with Vim motions or
+  open a page in `$EDITOR`. Optionally [sync through a private Git repo](docs/guide.md#git-sync).
 - **Agents**: persistent agents that wake on events and run unattended. Shown
   once `~/.hal/agents/` exists.
 - **Inbox**: what waits on you elsewhere (review threads, questions an
@@ -35,6 +38,10 @@ function) to `hal-new` yourself: until you do, new sessions exit at once.
   words, `o` opens it.
   Shown once `[inbox.sources]` names a source: a plugin hal ships
   (`bitbucket-server`) or your own command.
+- **Resources**: what the [resource broker](docs/resource-management.md)
+  lends out: who holds each resource now, how busy it was over 24h, 7d or
+  30d, who waited, and which skill sits on it idle or never releases it.
+  Also each account's quota. Shown once `~/.hal/resources.toml` exists.
 - **Metrics**: tokens, cost, interrupted tools and context growth across
   every transcript on disk.
 

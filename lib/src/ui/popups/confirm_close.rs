@@ -1,4 +1,4 @@
-//! The close-terminal confirmation dialog.
+//! Shared yes/no confirmations for sessions, tasks and notes.
 
 use crate::app::App;
 use crate::ui::common::{centered_fixed, popup_block};
@@ -12,11 +12,51 @@ pub(crate) fn render_confirm_close(frame: &mut Frame, area: Rect, app: &App) {
     let Some(pending) = app.pending_close.as_ref() else {
         return;
     };
-    let title = " Close terminal? ";
-    let display = pending.display.clone();
-    let consequence = "Closes the OS terminal window hosting this session when the platform can resolve it. The tmux session may survive.";
-    let action_color = Color::Red;
+    render_confirm(
+        frame,
+        area,
+        app.keys,
+        " Close terminal? ",
+        pending.display.clone(),
+        "Closes the OS terminal window hosting this session when the platform can resolve it. The tmux session may survive.",
+    );
+}
 
+pub(crate) fn render_confirm_delete_task(frame: &mut Frame, area: Rect, app: &App) {
+    let Some(t) = app
+        .tasks
+        .pending_delete
+        .as_deref()
+        .and_then(|id| app.tasks.board.get(id))
+    else {
+        return;
+    };
+    let consequence = match t.tmux.as_deref() {
+        Some(_) => {
+            "The card goes to the archive and u brings it back. Its agent session keeps running."
+        }
+        None => "The card goes to the archive and u brings it back.",
+    };
+    render_confirm(
+        frame,
+        area,
+        app.keys,
+        " Delete task? ",
+        t.name(),
+        consequence,
+    );
+}
+
+/// A red-framed yes/no dialog: what it acts on, then what happens.
+pub(crate) fn render_confirm(
+    frame: &mut Frame,
+    area: Rect,
+    keys: crate::keymap::Scheme,
+    title: &'static str,
+    display: String,
+    consequence: &str,
+) {
+    let action_color = Color::Red;
     let popup = centered_fixed(area, 76, 8);
     frame.render_widget(Clear, popup);
 
@@ -30,7 +70,7 @@ pub(crate) fn render_confirm_close(frame: &mut Frame, area: Rect, app: &App) {
     .title_bottom(Span::styled(
         format!(
             " {} ",
-            crate::keymap::hints_with(app.keys.maps().confirm_close, " · ", |_| {
+            crate::keymap::hints_with(keys.maps().confirm_close, " · ", |_| {
                 crate::keymap::Hint::Keep
             })
         ),

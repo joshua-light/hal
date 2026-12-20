@@ -90,6 +90,13 @@ pub(crate) const fn ctrl(key: Key) -> Key {
     }
 }
 
+pub(crate) const fn alt(key: Key) -> Key {
+    Key {
+        code: key.code,
+        mods: key.mods.union(KeyModifiers::ALT),
+    }
+}
+
 pub(crate) const fn shift(key: Key) -> Key {
     Key {
         code: key.code,
@@ -415,6 +422,12 @@ pub enum TaskInfoKey {
 /// Keys it does not bind are typed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditorKey {
+    Preview,
+    Discard,
+    Normal,
+    Undo,
+    Redo,
+    Link,
     Save,
     /// Esc/F1: save what is typed and close the editor. Nothing typed in
     /// it is ever thrown away.
@@ -437,6 +450,46 @@ pub enum EditorKey {
     Erase,
     /// Drop the char under it.
     Delete,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotesKey {
+    Contents,
+    Sections,
+    Tags,
+    Checklist,
+    Back,
+    Forward,
+    Earlier,
+    Later,
+    Restore,
+    New,
+    Child,
+    Edit,
+    Icon,
+    Find,
+    Move,
+    Rename,
+    Links,
+    Archive,
+    Up,
+    Down,
+    Fold,
+    Expand,
+    PageUp,
+    PageDown,
+    Reload,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourcesKey {
+    Left,
+    Right,
+    Up,
+    Down,
+    /// Step the report through 24h, 7d and 30d.
+    Window,
+    Refresh,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -553,6 +606,8 @@ pub struct Keymaps {
     pub agents: Keymap<HarnessCommand>,
     pub agent_page: Keymap<HarnessCommand>,
     pub inbox: Keymap<InboxCommand>,
+    pub notes: Keymap<NotesKey>,
+    pub resources: Keymap<ResourcesKey>,
     pub metrics: Keymap<MetricsKey>,
     pub settings: Keymap<SettingsKey>,
     pub popup: Keymap<ScrollKey>,
@@ -562,6 +617,7 @@ pub struct Keymaps {
     pub filter_picker: Keymap<FilterKey>,
     pub session_finder: Keymap<FilterKey>,
     pub text_input: Keymap<TextKey>,
+    pub note_editor: Keymap<EditorKey>,
     pub task_editor: Keymap<EditorKey>,
     pub confirm_close: Keymap<ConfirmKey>,
     pub pane: Keymap<PaneKey>,
@@ -576,7 +632,7 @@ pub fn keys_for<A: Copy + PartialEq>(map: Keymap<A>, action: A) -> String {
         .unwrap_or_default()
 }
 
-pub(crate) const PLACES: [&str; 20] = [
+pub(crate) const PLACES: [&str; 23] = [
     "global",
     "sessions",
     "board",
@@ -584,6 +640,8 @@ pub(crate) const PLACES: [&str; 20] = [
     "agents",
     "agent_page",
     "inbox",
+    "notes",
+    "resources",
     "metrics",
     "settings",
     "popup",
@@ -593,6 +651,7 @@ pub(crate) const PLACES: [&str; 20] = [
     "filter_picker",
     "session_finder",
     "text_input",
+    "note_editor",
     "task_editor",
     "confirm_close",
     "pane",
@@ -621,6 +680,8 @@ mod tests {
                 names_of(m.agents),
                 names_of(m.agent_page),
                 names_of(m.inbox),
+                names_of(m.notes),
+                names_of(m.resources),
                 names_of(m.metrics),
                 names_of(m.settings),
                 names_of(m.popup),
@@ -630,6 +691,7 @@ mod tests {
                 names_of(m.filter_picker),
                 names_of(m.session_finder),
                 names_of(m.text_input),
+                names_of(m.note_editor),
                 names_of(m.task_editor),
                 names_of(m.confirm_close),
                 names_of(m.pane),
@@ -703,6 +765,17 @@ mod tests {
         KeyEvent::from(KeyCode::Char(c))
     }
 
+    #[test]
+    fn the_task_editor_saves_on_enter_and_breaks_lines_on_shift_enter() {
+        for scheme in [Scheme::Vim, Scheme::Ide] {
+            let map = scheme.defaults().task_editor;
+            let at = |mods| resolve(map, &KeyEvent::new(KeyCode::Enter, mods));
+            assert_eq!(at(KeyModifiers::NONE), Some(EditorKey::Save));
+            assert_eq!(at(KeyModifiers::SHIFT), Some(EditorKey::Newline));
+            assert_eq!(at(KeyModifiers::ALT), Some(EditorKey::Newline));
+        }
+    }
+
     /// Every key of `maps` (each inner slice is one place's tables, checked
     /// together) must resolve to the binding that lists it.
     fn assert_no_key_bound_twice(scheme: Scheme, place: &str, keys: &[&[Key]]) {
@@ -747,6 +820,8 @@ mod tests {
                 ("board", with_global(keys_of(m.board))),
                 ("agents", with_global(keys_of(m.agents))),
                 ("inbox", with_global(keys_of(m.inbox))),
+                ("notes", with_global(keys_of(m.notes))),
+                ("resources", with_global(keys_of(m.resources))),
                 ("metrics", with_global(keys_of(m.metrics))),
                 ("settings", keys_of(m.settings)),
                 ("task info", keys_of(m.task_info)),
@@ -758,6 +833,7 @@ mod tests {
                 ("filter picker", keys_of(m.filter_picker)),
                 ("session finder", keys_of(m.session_finder)),
                 ("text input", keys_of(m.text_input)),
+                ("note editor", keys_of(m.note_editor)),
                 ("task editor", keys_of(m.task_editor)),
                 ("confirm close", keys_of(m.confirm_close)),
                 ("pane", keys_of(m.pane)),

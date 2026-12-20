@@ -45,9 +45,11 @@ pub enum View {
     /// Deliverable-kind list for `T` on the Tasks tab: pick the word the task
     /// router places the focused card by, or clear it back to router-chosen.
     TaskKindPicker,
-    /// Task Info popup for the focused board card: prompt + attachments,
-    /// with per-attachment copy/open/remove.
+    /// The task page has the keyboard (`f` in the split): the card's name
+    /// and description are edited in place, its attachments acted on.
     TaskInfo,
+    /// `x` on a card: confirm before it is deleted.
+    ConfirmDeleteTask,
     /// Centered single-line input for attaching to the focused board card:
     /// opens in note mode (the buffer becomes a typed `note` attachment),
     /// Tab flips it to file-path/URL mode.
@@ -67,6 +69,8 @@ pub enum Tab {
     Sessions,
     Agents,
     Inbox,
+    Notes,
+    Resources,
     Metrics,
 }
 
@@ -77,6 +81,8 @@ impl Tab {
             Tab::Sessions => "Sessions",
             Tab::Agents => "Agents",
             Tab::Inbox => "Inbox",
+            Tab::Notes => "Notes",
+            Tab::Resources => "Resources",
             Tab::Metrics => "Metrics",
         }
     }
@@ -89,6 +95,8 @@ impl Tab {
             Tab::Sessions => "󰆍",
             Tab::Agents => "󱙺",
             Tab::Inbox => "󰇮",
+            Tab::Notes => "󰎞",
+            Tab::Resources => "󰒋",
             Tab::Metrics => "󰄨",
         }
     }
@@ -99,7 +107,9 @@ pub const TABS: &[Tab] = &[
     Tab::Tasks,
     Tab::Inbox,
     Tab::Sessions,
+    Tab::Notes,
     Tab::Agents,
+    Tab::Resources,
     Tab::Metrics,
 ];
 
@@ -113,6 +123,8 @@ pub fn visible_tabs() -> Vec<Tab> {
             Tab::Agents => config::get().harness.show_tab && crate::harness::root_exists(),
             // Inbox shows once `[inbox.sources]` names a source.
             Tab::Inbox => !config::get().inbox.sources.is_empty(),
+            // Resources shows once the broker's registry exists.
+            Tab::Resources => crate::resources::config_path().is_some_and(|p| p.is_file()),
             _ => true,
         })
         .collect()
@@ -151,13 +163,17 @@ impl App {
             // The page's name and description are text; its attachments
             // take keys.
             View::TaskInfo => self.tasks.editor.field != crate::app::EditorField::Attachments,
+            View::Grid if self.current_tab == Tab::Notes => {
+                self.notes.modal() && !self.notes.confirming()
+            }
             View::Grid
             | View::Popup
             | View::LiveTail
             | View::ConfirmClose
             | View::AgentPicker
             | View::RespawnPicker
-            | View::TaskKindPicker => false,
+            | View::TaskKindPicker
+            | View::ConfirmDeleteTask => false,
         }
     }
 
@@ -166,6 +182,14 @@ impl App {
         // instance (or a hand-edited state.json) show up. The reload and the
         // re-floated live columns can both rearrange rows, so the cursor
         // follows its task by id rather than staying on a stale (col, row).
+        if tab == Tab::Notes && self.current_tab != tab && !self.notes.modal() {
+            if let Err(e) = self.notes.reload() {
+                self.set_error(format!("Notes: {e}"));
+            }
+        }
+        if tab == Tab::Resources && self.current_tab != Tab::Resources {
+            self.resources.reload();
+        }
         if tab == Tab::Tasks && self.current_tab != Tab::Tasks {
             let keep = self.selected_board_task().map(|t| t.task_id.clone());
             self.tasks.reload();
