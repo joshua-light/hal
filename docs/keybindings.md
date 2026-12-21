@@ -172,7 +172,7 @@ session's folder. It overrides a built-in key it collides with.
 | `i` | | Choose an icon |
 | `F2` / `r` | `r` | Rename |
 | `Ctrl+F` / `Ctrl+T` / `/` | `/` | Search titles and bodies |
-| `b` | | Follow links, backlinks and web addresses |
+| `b` | | Follow links, linked tasks, backlinks and web addresses |
 | `Alt+←` / `Ctrl+O`, `Alt+→` | | Go back, forward |
 | `o` | | Jump to a heading or footnote |
 | `z` | | Choose a section to fold or unfold |
@@ -186,7 +186,8 @@ session's folder. It overrides a built-in key it collides with.
 
 Pages open in Insert mode. `Enter` inserts a newline, continuing lists,
 checkboxes and quotes. `Ctrl+G` toggles live preview around the active block.
-`Ctrl+P` inserts a link. `F1` or `Ctrl+S` saves and returns
+`Ctrl+P` inserts a link. `#` offers board tasks: `↑` `↓` select, `Tab` links,
+`Esc` dismisses. `F1` or `Ctrl+S` saves and returns
 to the outline. `Ctrl+D` asks before discarding the edits (`y` / `n`). `Esc` switches
 to Normal mode; another `Esc` saves and returns to the outline.
 

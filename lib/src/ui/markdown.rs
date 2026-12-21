@@ -5,7 +5,8 @@ mod source;
 pub(crate) use source::source_styles;
 mod table;
 use super::palette::{accent_fg, separator_fg, tag_fg, unfocused_row_bg, DIM_TEXT, SIDEBAR_TEXT};
-use crate::markdown::{events, tags};
+use crate::app::Tab;
+use crate::markdown::{card_id, events, tags};
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Tag, TagEnd};
 use ratatui::{
     style::{Color, Style, Stylize},
@@ -16,6 +17,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 const CODE: Color = Color::Rgb(190, 205, 160);
+/// The current name of a board card by id. A link without one keeps its text.
+type CardName<'a> = &'a dyn Fn(&str) -> Option<&'a str>;
 type Runs = Vec<Span<'static>>;
 #[derive(Default)]
 pub(crate) struct Rendered {
@@ -24,7 +27,7 @@ pub(crate) struct Rendered {
 }
 
 pub(crate) fn render(text: &str, width: usize) -> Vec<Line<'static>> {
-    layout(text, width).lines
+    layout(text, width, &|_| None).lines
 }
 
 /// Wrap without truncating unbroken tokens or cutting a grapheme in two.
@@ -118,7 +121,8 @@ struct Prefix {
     rest: String,
     style: Style,
 }
-struct Writer {
+struct Writer<'a> {
+    card_name: CardName<'a>,
     width: usize,
     output: Rendered,
     prefix: Vec<Prefix>,
@@ -127,7 +131,7 @@ struct Writer {
     styles: Vec<Style>,
     table: Option<table::Table>,
 }
-impl Writer {
+impl Writer<'_> {
     fn style(&self) -> Style {
         *self.styles.last().unwrap()
     }
@@ -328,8 +332,9 @@ impl Writer {
     }
 }
 
-pub(crate) fn layout(text: &str, width: usize) -> Rendered {
+pub(crate) fn layout(text: &str, width: usize, card_name: CardName) -> Rendered {
     let mut w = Writer {
+        card_name,
         width: width.max(1),
         output: Rendered::default(),
         prefix: vec![],
@@ -358,6 +363,19 @@ pub(crate) fn layout(text: &str, width: usize) -> Rendered {
                 }
                 for row in code::block(&code, lang, w.room()) {
                     w.emit(row);
+                }
+            }
+            Event::Start(Tag::Link { dest_url, .. }) if card_id(&dest_url).is_some() => {
+                let style = w.style().fg(accent_fg()).underlined();
+                w.push(format!("{} ", Tab::Tasks.icon()), style);
+                w.styles.push(style);
+                if let Some(name) = card_id(&dest_url).and_then(w.card_name) {
+                    w.push(name, style);
+                    // The current name stands in for the written one.
+                    events
+                        .by_ref()
+                        .find(|(e, _)| matches!(e, Event::End(TagEnd::Link)));
+                    w.styles.pop();
                 }
             }
             Event::Start(tag) => w.start(text, tag, range, &mut lists),

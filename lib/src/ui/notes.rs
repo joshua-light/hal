@@ -1,13 +1,14 @@
 //! The same list/page split as Tasks: the page is either rendered Markdown
 //! or its editable source, never a second copy beside the first.
 use super::{
-    common::{centered_fixed, draft_text, popup_block},
+    common::{centered_fixed, draft_text, popup_block, task_status_meta, truncate_line},
     markdown,
     palette::{accent_fg, selected_row_bg, separator_fg, DIM_TEXT, SIDEBAR_TEXT},
     popups::markdown_rows,
     split::{name_room, page_title, render_row, SidebarRow, Split},
 };
-use crate::app::notes::{Draft, EditRow, Notes, Picker, Prompt, PAGE_ICON};
+use crate::app::notes::{Cards, Draft, EditRow, Notes, Picker, Prompt, PAGE_ICON};
+use crate::app::TextBuffer;
 use crate::keymap::{self, NotesKey, Scheme};
 use ratatui::{
     layout::{Margin, Rect},
@@ -16,6 +17,7 @@ use ratatui::{
     widgets::{Clear, Paragraph},
     Frame,
 };
+use unicode_width::UnicodeWidthStr;
 
 fn window(top: &mut usize, cursor: usize, len: usize, height: usize) {
     *top = (*top)
@@ -169,7 +171,7 @@ fn render_page(f: &mut Frame, split: Split, n: &mut Notes, edit_key: &str) {
     f.render_widget(block, split.page);
     n.body_area = page;
     if let Some(d) = &mut n.draft {
-        let (rows, cursor) = editor_rows(d, page.width as usize, n.preview);
+        let (rows, cursor) = editor_rows(d, page.width as usize, n.preview, &n.cards);
         window(&mut d.top, cursor, rows.len(), page.height as usize);
         let visible = rows
             .into_iter()
@@ -177,6 +179,7 @@ fn render_page(f: &mut Frame, split: Split, n: &mut Notes, edit_key: &str) {
             .take(page.height as usize)
             .collect::<Vec<_>>();
         f.render_widget(Paragraph::new(visible), page);
+        render_completion(f, page, d, cursor);
     } else {
         if lib.bodies[n.selected].is_empty() {
             f.render_widget(
@@ -189,7 +192,53 @@ fn render_page(f: &mut Frame, split: Split, n: &mut Notes, edit_key: &str) {
     }
 }
 
-fn editor_rows(d: &mut Draft, width: usize, live: bool) -> (Vec<Line<'static>>, usize) {
+/// The cards on offer, under the `#word` they would replace, or above it
+/// near the bottom of the page.
+fn render_completion(f: &mut Frame, page: Rect, d: &Draft, cursor: usize) {
+    let Some(c) = &d.completion else { return };
+    let y = page.y + cursor.saturating_sub(d.top) as u16;
+    let below = page.bottom().saturating_sub(y + 1);
+    let above = y - page.y;
+    let height = (c.cards.len().min(8) as u16 + 2).min(below.max(above));
+    let width = page.width.min(60);
+    if height < 3 || width < 8 {
+        return;
+    }
+    let top = if height <= below { y + 1 } else { y - height };
+    let rows = d.buffer.rows(page.width as usize, true);
+    let row = &rows[TextBuffer::cursor_row(&rows, d.buffer.cursor())];
+    let before = d.buffer.text().get(row.start..c.word.start).unwrap_or("");
+    let left = (before.width() as u16).min(page.width - width);
+    let area = Rect::new(page.x + left, top, width, height);
+    let block = popup_block(" Link a task ").title_bottom(" Tab link  ·  Esc dismiss ");
+    let inner = block.inner(area);
+    f.render_widget(Clear, area);
+    f.render_widget(block, area);
+    let height = usize::from(inner.height);
+    let first = (c.selected + 1).saturating_sub(height);
+    for (i, card) in c.cards.iter().enumerate().skip(first).take(height) {
+        let (icon, color) = task_status_meta(card.status);
+        let mut line = truncate_line(
+            Line::from(vec![
+                Span::styled(format!(" {icon} "), Style::default().fg(color)),
+                Span::raw(card.name.as_str()),
+            ]),
+            usize::from(inner.width),
+        );
+        if i == c.selected {
+            line = line.style(Style::default().bg(selected_row_bg()).bold());
+        }
+        let y = inner.y + (i - first) as u16;
+        f.render_widget(line, Rect::new(inner.x, y, inner.width, 1));
+    }
+}
+
+fn editor_rows(
+    d: &mut Draft,
+    width: usize,
+    live: bool,
+    cards: &Cards,
+) -> (Vec<Line<'static>>, usize) {
     let (source, cursor) = markdown_rows(&d.buffer, true, width, "Write Markdown here…");
     d.hit_rows.clear();
     if !live || d.buffer.text().is_empty() {
@@ -197,7 +246,7 @@ fn editor_rows(d: &mut Draft, width: usize, live: bool) -> (Vec<Line<'static>>, 
     }
     let text = d.buffer.text();
     let active = crate::markdown::active_block(text, d.buffer.cursor());
-    let rendered = markdown::layout(text, width);
+    let rendered = markdown::layout(text, width, &|id| cards.name(id));
     let mut rows = Vec::new();
     let mut parts = rendered.lines.into_iter().zip(rendered.offsets).peekable();
     while let Some((row, at)) = parts.next_if(|(_, at)| *at < active.start) {
@@ -228,7 +277,6 @@ fn editor_rows(d: &mut Draft, width: usize, live: bool) -> (Vec<Line<'static>>, 
 // Cache expensive table and grammar layout between frames. Folds affect
 // display rows only: Markdown is always parsed as a complete document.
 fn render_reader(f: &mut Frame, page: Rect, n: &mut Notes) {
-    use unicode_width::UnicodeWidthStr;
     let r = &mut n.reader;
     let width = usize::from(page.width);
     let theme = crate::config::get() as *const _ as usize;
@@ -241,7 +289,8 @@ fn render_reader(f: &mut Frame, page: Rect, n: &mut Notes) {
         r.rows.clear();
         r.offsets.clear();
         r.boxes.clear();
-        let doc = markdown::layout(&n.library.bodies[n.selected], width);
+        let cards = &n.cards;
+        let doc = markdown::layout(&n.library.bodies[n.selected], width, &|id| cards.name(id));
         let index = &n.library.indexes[n.selected];
         let mut hidden_until = None;
         let mut headings = index.headings.iter().peekable();

@@ -2,6 +2,7 @@
 //! Only explicit picker selections can launch a URL. Titles are resolved at
 //! navigation time so adding a page can resolve a previously dangling link.
 use super::{Library, Notes, Prompt};
+use crate::app::Tab;
 use crate::markdown::Link;
 use std::{collections::HashSet, io};
 
@@ -9,6 +10,7 @@ use std::{collections::HashSet, io};
 pub(super) enum Action {
     Jump(usize, usize),
     External(String),
+    Card(String),
     Unresolved(String),
     Toggle(usize),
     Fold(usize),
@@ -24,6 +26,7 @@ pub(crate) struct Reader {
     pub folded: HashSet<usize>,
     pub target: Option<usize>,
     pub(super) external: Option<String>,
+    pub(super) card: Option<String>,
     back: Vec<(String, usize)>,
     forward: Vec<(String, usize)>,
 }
@@ -148,6 +151,19 @@ impl Notes {
                     };
                     rows.push((dest, label));
                 }
+                for link in &index.cards {
+                    let icon = Tab::Tasks.icon();
+                    rows.push(match self.cards.get(&link.id) {
+                        Some(card) => (
+                            Action::Card(link.id.clone()),
+                            format!("→ {icon}  {}  ·  {}", card.name, card.status.board_label()),
+                        ),
+                        None => (
+                            Action::Unresolved(link.name.clone()),
+                            format!("? {icon}  {}  ·  not on this board", link.name),
+                        ),
+                    });
+                }
                 for (j, doc) in lib.indexes.iter().enumerate() {
                     if i == j || lib.pages[j].archived {
                         continue;
@@ -200,6 +216,7 @@ impl Notes {
     pub(super) fn follow(&mut self, action: Action) -> io::Result<()> {
         let i = self.selected;
         match action {
+            Action::Card(id) => self.reader.card = Some(id),
             Action::External(url) => self.reader.external = Some(url),
             Action::Unresolved(s) => {
                 return Err(io::Error::other(format!(

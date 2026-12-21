@@ -186,6 +186,7 @@ impl App {
             if let Err(e) = self.notes.reload() {
                 self.set_error(format!("Notes: {e}"));
             }
+            self.refresh_note_cards();
         }
         if tab == Tab::Resources && self.current_tab != Tab::Resources {
             self.resources.reload();

@@ -1,10 +1,13 @@
 //! The Notes tab: an outline, a reader, and a Markdown editor. Keep the
 //! picker separate so opening a link picker never replaces the active draft.
+mod cards;
 mod reader;
 mod store;
 pub mod sync;
 use super::{markdown_edit::MarkdownEdit, App, TextBuffer};
 use crate::keymap::{self, EditorKey as E, FilterKey as F, NotesKey as N, Scheme};
+pub(crate) use cards::Cards;
+use cards::Completion;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 use reader::{Action, Reader};
@@ -94,12 +97,14 @@ pub(crate) struct Draft {
     pub hit_rows: Vec<EditRow>,
     pub buffer: TextBuffer,
     pub edit: MarkdownEdit,
+    pub completion: Option<Completion>,
     pub top: usize,
 }
 
 #[derive(Default)]
 pub struct Notes {
     pub(crate) library: Library,
+    pub(crate) cards: Cards,
     pub(crate) selected: usize,
     pub(crate) collapsed: HashSet<usize>,
     /// (page index, depth, has children), in visible order.
@@ -117,13 +122,25 @@ pub struct Notes {
 }
 
 impl App {
+    /// Card names are part of the page: redraw it when they change.
+    pub(super) fn refresh_note_cards(&mut self) {
+        let cards = Cards::of(self.tasks.board.tasks());
+        if cards != self.notes.cards {
+            self.notes.cards = cards;
+            self.notes.reader.rows.clear();
+        }
+    }
     pub fn notes_key(&mut self, key: KeyEvent) {
+        self.refresh_note_cards();
         if let Err(err) = self.notes.handle(self.keys, key) {
             self.set_error(format!("Notes: {err}"));
         }
         if let Some(target) = self.notes.reader.external.take() {
             self.queued_effects
                 .push(super::Effect::OpenExternal { target });
+        }
+        if let Some(id) = self.notes.reader.card.take() {
+            self.open_task(&id);
         }
     }
 }
@@ -182,6 +199,15 @@ impl Notes {
             return String::new();
         };
         let key = |k| keymap::key_for(scheme.maps().note_editor, k);
+        if d.completion.is_some() {
+            return format!(
+                "{} link task   {} {} select   {} dismiss",
+                key(E::NextField),
+                key(E::Up),
+                key(E::Down),
+                key(E::Close)
+            );
+        }
         let mode = if d.edit.normal { "NORMAL" } else { "INSERT" };
         let esc = if d.edit.normal {
             "save & back"
@@ -298,6 +324,7 @@ impl Notes {
         self.draft = Some(Draft {
             buffer,
             edit,
+            completion: None,
             top,
             hit_rows: Vec::new(),
         });
@@ -307,6 +334,7 @@ impl Notes {
     }
     pub fn apply_external(&mut self, text: &str) {
         if let Some(d) = &mut self.draft {
+            d.completion = None;
             d.edit.checkpoint(&d.buffer);
             d.buffer = TextBuffer::new(text);
         }
@@ -326,8 +354,15 @@ impl Notes {
         }
         if let Some(d) = &mut self.draft {
             let action = keymap::resolve(maps.note_editor, &key);
-
-            if d.edit.handle(&mut d.buffer, action, printable(key)) {
+            let typed = printable(key);
+            if d.complete(action) {
+                return Ok(());
+            }
+            if d.edit.handle(&mut d.buffer, action, typed) {
+                let typing = action.is_none() && typed.is_some() || action == Some(E::Erase);
+                if typing && !d.edit.normal {
+                    d.suggest(&self.cards);
+                }
                 return Ok(());
             }
             let b = &mut d.buffer;
@@ -551,12 +586,8 @@ impl Notes {
                 let page = &self.library.pages[target.unwrap()];
                 let d = self.draft.as_mut().unwrap();
                 d.edit.checkpoint(&d.buffer);
-                let label = page
-                    .title
-                    .replace('\\', "\\\\")
-                    .replace('[', "\\[")
-                    .replace(']', "\\]");
-                d.buffer.insert_str(&format!("[{label}]({}.md)", page.id));
+                let link = crate::markdown::inline_link(&page.title, &format!("{}.md", page.id));
+                d.buffer.insert_str(&link);
             }
             Prompt::Discard => self.draft = None,
             Prompt::Restore => {
@@ -593,6 +624,7 @@ impl Notes {
                 self.filter();
             }
         } else if let Some(d) = &mut self.draft {
+            d.completion = None;
             d.edit.checkpoint(&d.buffer);
             let clean: String = text
                 .replace("\r\n", "\n")
@@ -640,6 +672,7 @@ impl Notes {
         }
         if let Some(d) = &mut self.draft {
             if self.body_area.contains(pos) {
+                d.completion = None;
                 if click || ev.kind == MouseEventKind::Drag(MouseButton::Left) {
                     let r = self.body_area;
                     let y = d.top + usize::from(ev.row - r.y);

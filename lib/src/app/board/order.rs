@@ -1,7 +1,7 @@
 //! Board column order, cursor resolution, and the board filter.
 
 use super::{column_statuses, visible_task_columns};
-use crate::app::{App, View};
+use crate::app::{App, Tab, View};
 use crate::models::SessionState;
 use crate::tasks::store::{TaskState, TaskStatus};
 
@@ -102,6 +102,20 @@ impl App {
                 return;
             }
         }
+    }
+
+    /// Go to the card `id` on the Tasks tab, from a link elsewhere. A filter
+    /// that hides it is dropped.
+    pub(crate) fn open_task(&mut self, id: &str) {
+        self.set_tab(Tab::Tasks);
+        let Some(task) = self.tasks.board.get(id) else {
+            self.set_error(format!("no task {id} on the board"));
+            return;
+        };
+        if !self.tasks.matches_filter(task) {
+            self.clear_task_filter();
+        }
+        self.focus_task(id);
     }
 
     /// `/` on the board: start editing the filter. Whatever was typed

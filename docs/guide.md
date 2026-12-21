@@ -25,6 +25,13 @@ relative Markdown link. Back in the outline, `b` shows outgoing links and
 backlinks. Links follow the page through moves and renames; their visible
 text stays as written.
 
+To link a task, type `#` and part of its name, pick one with `↑` `↓` and
+press `Tab`. Only `Tab` takes a task, so tags and headings are typed as
+usual. This inserts `[name](#tk-…)`; reading the note shows the task's
+current name, and `b` opens it on the board. Git sync carries notes, not
+tasks: where the board lacks the task, the link shows the name it was
+written with.
+
 ### Writing and reading Markdown
 
 Notes, task descriptions and Inbox threads share a CommonMark parser with

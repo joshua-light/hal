@@ -535,3 +535,74 @@ fn a_title_is_typed_into_the_outline() {
     enter(&mut app.notes);
     assert_eq!(outline(&mut app)[0], " ▾ 󱇗 TPS 2");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_card_links_by_hash_shows_its_name_and_opens_on_the_board() {
+    use ratatui::{backend::TestBackend, Terminal};
+    crate::test_util::with_temp_home(|| {
+        let mut app = App::new();
+        app.tasks.reload();
+        let add = |app: &mut App, name: &str| app.tasks.board.add(name).unwrap().unwrap();
+        add(&mut app, "Buy tea");
+        let id = add(&mut app, "Fix the bots");
+        app.keys = Scheme::Vim;
+        app.set_tab(crate::app::Tab::Notes);
+        let press = |app: &mut App, code| app.notes_key(KeyEvent::from(code));
+        let typed = |app: &mut App, text: &str| {
+            for c in text.chars() {
+                app.notes_key(KeyEvent::from(KeyCode::Char(c)));
+            }
+        };
+        let screen = |app: &mut App| {
+            let mut term = Terminal::new(TestBackend::new(120, 28)).unwrap();
+            term.draw(|f| crate::ui::render(f, app)).unwrap();
+            crate::ui::common::buffer_to_string(term.backend().buffer())
+        };
+        typed(&mut app, "nPlan");
+        press(&mut app, KeyCode::Enter);
+
+        // Headings and tags stay text: only Tab takes a card.
+        typed(&mut app, "# Bots #bots");
+        assert!(screen(&mut app).contains("Link a task"));
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Enter);
+        typed(&mut app, "See #fixbo");
+        press(&mut app, KeyCode::Tab);
+        typed(&mut app, ".");
+        app.notes_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+        assert_eq!(
+            app.notes.library.bodies[0],
+            format!("# Bots #bots\n\nSee [Fix the bots](#{id}).")
+        );
+        let shown = screen(&mut app);
+        assert!(
+            shown.contains("Fix the bots.") && !shown.contains(&id),
+            "{shown}"
+        );
+
+        // The board's name wins; a machine without the card has the written one.
+        let mut renamed = app.tasks.board.get(&id).unwrap().clone();
+        renamed.title = Some("Mend the bots".into());
+        app.notes.cards = Cards::of(&[renamed]);
+        app.notes.reader.rows.clear();
+        assert!(screen(&mut app).contains("Mend the bots."));
+        app.notes.cards = Cards::default();
+        app.notes.reader.rows.clear();
+        let shown = screen(&mut app);
+        assert!(
+            shown.contains("Fix the bots.") && !shown.contains(&id),
+            "{shown}"
+        );
+        app.notes.prompt(Prompt::Links);
+        let rows = &app.notes.picker.as_ref().unwrap().rows;
+        assert!(rows[0].1.ends_with("Fix the bots  ·  not on this board"));
+        app.notes.picker = None;
+
+        app.tasks.filter = "tea".into();
+        press(&mut app, KeyCode::Char('b'));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.current_tab, crate::app::Tab::Tasks);
+        assert_eq!(app.selected_board_task().unwrap().task_id, id);
+    });
+}
