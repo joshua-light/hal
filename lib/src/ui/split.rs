@@ -119,14 +119,18 @@ pub(crate) struct SidebarRow {
     pub name_style: Style,
 }
 
+/// The columns a row leaves its name after `mark`. Notes include their tree
+/// indent and disclosure arrow in the mark.
+pub(crate) fn name_room(area: Rect, mark: &Span) -> usize {
+    (area.width as usize).saturating_sub(mark.width() + 3)
+}
+
 pub(crate) fn render_row(frame: &mut Frame, area: Rect, row: SidebarRow, cursor: Option<Color>) {
     let name_style = match cursor {
         Some(_) => row.name_style.add_modifier(Modifier::BOLD),
         None => row.name_style,
     };
-    // Notes include their tree indent and disclosure arrow in the mark.
-    let room = (area.width as usize).saturating_sub(row.mark.width() + 3);
-    let name = crate::models::first_line_truncated(&row.name, room);
+    let name = crate::models::first_line_truncated(&row.name, name_room(area, &row.mark));
     let line = Line::from(vec![
         Span::raw(" "),
         row.mark,

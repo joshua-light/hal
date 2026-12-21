@@ -1,17 +1,17 @@
 //! The same list/page split as Tasks: the page is either rendered Markdown
 //! or its editable source, never a second copy beside the first.
 use super::{
-    common::{centered_fixed, popup_block},
+    common::{centered_fixed, draft_text, popup_block},
     markdown,
     palette::{accent_fg, selected_row_bg, separator_fg, DIM_TEXT, SIDEBAR_TEXT},
     popups::markdown_rows,
-    split::{page_title, render_row, SidebarRow, Split},
+    split::{name_room, page_title, render_row, SidebarRow, Split},
 };
-use crate::app::notes::{Draft, EditRow, Notes, Picker, Prompt};
+use crate::app::notes::{Draft, EditRow, Notes, Picker, Prompt, PAGE_ICON};
 use crate::keymap::{self, NotesKey, Scheme};
 use ratatui::{
     layout::{Margin, Rect},
-    style::{Style, Stylize},
+    style::{Color, Style, Stylize},
     text::{Line, Span},
     widgets::{Clear, Paragraph},
     Frame,
@@ -31,7 +31,7 @@ pub(super) fn render(f: &mut Frame, area: Rect, n: &mut Notes, keys: Scheme) {
         if side.height > 2 {
             side.height -= 1;
             let color = if label.starts_with("Retry") {
-                ratatui::style::Color::Red
+                Color::Red
             } else {
                 DIM_TEXT
             };
@@ -44,8 +44,9 @@ pub(super) fn render(f: &mut Frame, area: Rect, n: &mut Notes, keys: Scheme) {
     n.tree_area = split.sidebar;
     n.body_area = Rect::default();
     let key = |action| keymap::key_for(keys.maps().notes, action);
+    let creating = n.new_row().is_some();
     if !split.sidebar.is_empty() {
-        if n.tree.is_empty() {
+        if n.tree.is_empty() && !creating {
             let add = format!(" {}: add a note", key(NotesKey::New));
             f.render_widget(Paragraph::new(add).fg(DIM_TEXT), split.sidebar);
         } else {
@@ -53,14 +54,16 @@ pub(super) fn render(f: &mut Frame, area: Rect, n: &mut Notes, keys: Scheme) {
         }
     }
     if !split.page.is_empty() {
-        if n.tree.is_empty() {
+        if creating {
+            f.render_widget(split.page_block(Line::raw(" New page ")), split.page);
+        } else if n.tree.is_empty() {
             f.render_widget(split.page_block(Line::raw(" No note ")), split.page);
         } else {
             render_page(f, split, n, &key(NotesKey::Edit));
         }
     }
     split.dim_unfocused(f);
-    if let Some(p) = &n.picker {
+    if let Some(p) = n.picker.as_ref().filter(|p| !p.kind.inline()) {
         if p.kind.confirm() {
             let message = if p.kind == Prompt::Archive {
                 let count = n.library.branch(n.selected).len();
@@ -97,28 +100,43 @@ pub(super) fn render(f: &mut Frame, area: Rect, n: &mut Notes, keys: Scheme) {
 fn render_list(f: &mut Frame, split: Split, n: &mut Notes) {
     let area = split.sidebar;
     let height = usize::from(area.height);
-    let at = n.position();
-    window(&mut n.tree_top, at, n.tree.len(), height);
-    for (y, &(i, depth, branch)) in n.tree.iter().skip(n.tree_top).take(height).enumerate() {
-        let page = &n.library.pages[i];
-        let fold = if !branch {
-            " "
-        } else if n.collapsed.contains(&i) {
-            "▸"
-        } else {
-            "▾"
+    let new = n.new_row();
+    let cursor = new.map_or_else(|| n.position(), |(at, _)| at);
+    let len = n.tree.len() + usize::from(new.is_some());
+    window(&mut n.tree_top, cursor, len, height);
+    for (y, at) in (n.tree_top..len).take(height).enumerate() {
+        let (depth, fold, icon, title) = match new {
+            Some((row, depth)) if at == row => (depth, " ", PAGE_ICON, ""),
+            _ => {
+                let above = new.is_some_and(|(row, _)| row < at);
+                let (i, depth, branch) = n.tree[at - usize::from(above)];
+                let page = &n.library.pages[i];
+                let fold = if !branch {
+                    " "
+                } else if n.collapsed.contains(&i) {
+                    "▸"
+                } else {
+                    "▾"
+                };
+                (depth, fold, page.icon, page.title.as_str())
+            }
         };
         let indent = " ".repeat(n.indent(depth));
+        let mark = Span::styled(
+            format!("{indent}{fold} {icon}"),
+            Style::default().fg(accent_fg()),
+        );
+        let (name, color) = match n.naming().filter(|_| at == cursor) {
+            Some(p) => (draft_text(&p.input, name_room(area, &mark)), Color::White),
+            None => (title.to_string(), SIDEBAR_TEXT),
+        };
         let row = SidebarRow {
-            mark: Span::styled(
-                format!("{indent}{fold} {}", page.icon),
-                Style::default().fg(accent_fg()),
-            ),
-            name: page.title.clone(),
-            name_style: Style::default().fg(SIDEBAR_TEXT),
+            mark,
+            name,
+            name_style: Style::default().fg(color),
         };
         let line = Rect::new(area.x, area.y + y as u16, area.width, 1);
-        render_row(f, line, row, (i == n.selected).then(|| split.cursor_bg()));
+        render_row(f, line, row, (at == cursor).then(|| split.cursor_bg()));
     }
 }
 
@@ -290,7 +308,6 @@ fn picker(f: &mut Frame, area: Rect, p: &Picker) {
     let mut rows = vec![];
     let placeholder = match p.kind {
         Prompt::Icon => "Search icons, e.g. brain, cat, book…",
-        Prompt::New | Prompt::Child => "Page title",
         _ => "",
     };
     // Keep the insertion point visible even for long pasted titles.

@@ -15,7 +15,7 @@ use crate::models::{
     first_line_truncated, ProjectGroup, SessionInfo, SessionKind, SessionState, TaskBadge,
 };
 use crate::ui::common::{
-    context_window_size, state_color, state_dot, task_color, Dot, COLD_CACHE_ICON, CURSOR,
+    context_window_size, draft_text, state_color, state_dot, task_color, Dot, COLD_CACHE_ICON,
 };
 use crate::ui::palette::{cold_fg, separator_fg, CONTEXT_GRAY, MUTED_TEXT};
 use ratatui::layout::Rect;
@@ -231,18 +231,6 @@ fn row_title(session: &SessionInfo, marks: CardMarks, width: usize) -> (String, 
     }
 }
 
-/// The name being typed with the cursor after it, fitted to `width` from
-/// the front: a name longer than its slot scrolls, so the cursor stays in
-/// sight.
-fn draft_text(draft: &str, width: usize) -> String {
-    let overflow = (draft.chars().count() + 1).saturating_sub(width);
-    if overflow == 0 {
-        return format!("{draft}{CURSOR}");
-    }
-    let tail: String = draft.chars().skip(overflow + 1).collect();
-    format!("…{tail}{CURSOR}")
-}
-
 /// A terminal's mark, where an agent draws its [`state_dot`].
 const TERMINAL_ICON: &str = "\u{f120}";
 
@@ -335,17 +323,5 @@ mod fixtures {
         (0..buf.area().width)
             .map(|x| buf[(x, y)].symbol().to_string())
             .collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::draft_text;
-
-    #[test]
-    fn a_long_draft_scrolls_to_keep_the_cursor_in_sight() {
-        assert_eq!(draft_text("abc", 5), "abc▎");
-        assert_eq!(draft_text("abcd", 5), "abcd▎");
-        assert_eq!(draft_text("abcdef", 5), "…def▎");
     }
 }

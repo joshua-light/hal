@@ -12,8 +12,8 @@ use std::{
     collections::{HashMap, HashSet},
     io,
 };
-pub(crate) use store::TRASH_DAYS;
 use store::{Library, Page};
+pub(crate) use store::{PAGE_ICON, TRASH_DAYS};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Prompt {
@@ -70,6 +70,10 @@ impl Prompt {
     }
     pub fn confirm(self) -> bool {
         matches!(self, Self::Archive | Self::Discard)
+    }
+    /// Typed into the outline row itself, not a popup.
+    pub fn inline(self) -> bool {
+        matches!(self, Self::New | Self::Child | Self::Rename)
     }
 }
 
@@ -145,9 +149,31 @@ impl Notes {
     pub(crate) fn confirming(&self) -> bool {
         self.picker.as_ref().is_some_and(|p| p.kind.confirm())
     }
+    /// The title being typed into the outline, for a new page or a rename.
+    pub(crate) fn naming(&self) -> Option<&Picker> {
+        self.picker.as_ref().filter(|p| p.kind.inline())
+    }
+    /// Where the page being created will appear: its outline row and depth.
+    /// It joins the notebook on Enter, as the last of its siblings.
+    pub(crate) fn new_row(&self) -> Option<(usize, usize)> {
+        match self.naming()?.kind {
+            Prompt::New => Some((self.tree.len(), 0)),
+            Prompt::Child => {
+                let at = self.position();
+                let depth = self.tree[at].1;
+                let below = &self.tree[at + 1..];
+                let branch = below.iter().take_while(|r| r.1 > depth).count();
+                Some((at + 1 + branch, depth + 1))
+            }
+            _ => None,
+        }
+    }
     pub(crate) fn hints(&self, scheme: Scheme) -> String {
         if self.confirming() {
             return keymap::hints(scheme.maps().confirm_close);
+        }
+        if let Some(p) = self.naming() {
+            return format!("{}   Enter apply   Esc cancel", p.kind.title());
         }
         if self.picker.is_some() {
             return "Enter apply   Esc cancel   ↑↓ select".into();

@@ -484,3 +484,54 @@ fn a_concurrent_editor_cannot_overwrite_a_trashed_note() {
         .ends_with(".draft.md")
         && fs::read_to_string(f.path()).unwrap() == "new draft"));
 }
+
+// `n`, `c` and `r` type the title into the outline row, cursor last. A new
+// page takes the row it will keep, and joins the notebook only on Enter.
+#[test]
+fn a_title_is_typed_into_the_outline() {
+    use ratatui::{backend::TestBackend, Terminal};
+    fn outline(app: &mut App) -> Vec<String> {
+        let mut term = Terminal::new(TestBackend::new(120, 12)).unwrap();
+        term.draw(|f| crate::ui::render(f, app)).unwrap();
+        let area = app.notes.tree_area;
+        let buf = term.backend().buffer();
+        (area.top()..area.bottom())
+            .map(|y| {
+                let row: String = (area.left()..area.right())
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect();
+                row.trim_end().to_string()
+            })
+            .filter(|row| !row.is_empty())
+            .collect()
+    }
+    let (_root, n) = notebook();
+    let mut app = App::new();
+    app.notes = n;
+    app.current_tab = crate::app::Tab::Notes;
+
+    press(&mut app.notes, 'n');
+    assert_eq!(outline(&mut app), ["   󱇗 ▎"]);
+    app.notes.paste("TPS");
+    assert_eq!(outline(&mut app), ["   󱇗 TPS▎"]);
+    enter(&mut app.notes);
+    save(&mut app.notes);
+    page(&mut app.notes, 'c', "Netcode", "");
+    page(&mut app.notes, 'n', "Home", "");
+
+    key(&mut app.notes, KeyCode::Up, KeyModifiers::NONE);
+    key(&mut app.notes, KeyCode::Up, KeyModifiers::NONE);
+    press(&mut app.notes, 'c');
+    app.notes.paste("AI");
+    let rows = [" ▾ 󱇗 TPS", "     󱇗 Netcode", "     󱇗 AI▎", "   󱇗 Home"];
+    assert_eq!(outline(&mut app), rows);
+    key(&mut app.notes, KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(app.notes.library.pages.len(), 3);
+    assert_eq!(outline(&mut app).len(), 3);
+
+    press(&mut app.notes, 'r');
+    app.notes.paste(" 2");
+    assert_eq!(outline(&mut app)[0], " ▾ 󱇗 TPS 2▎");
+    enter(&mut app.notes);
+    assert_eq!(outline(&mut app)[0], " ▾ 󱇗 TPS 2");
+}

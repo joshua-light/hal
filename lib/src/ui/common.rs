@@ -79,6 +79,18 @@ pub(crate) fn task_color(task_id: &str) -> Color {
 /// The cursor block every text field draws at its end.
 pub(crate) const CURSOR: char = '▎';
 
+/// The name being typed with the cursor after it, fitted to `width` from
+/// the front: a name longer than its slot scrolls, so the cursor stays in
+/// sight.
+pub(crate) fn draft_text(draft: &str, width: usize) -> String {
+    let overflow = (draft.chars().count() + 1).saturating_sub(width);
+    if overflow == 0 {
+        return format!("{draft}{CURSOR}");
+    }
+    let tail: String = draft.chars().skip(overflow + 1).collect();
+    format!("…{tail}{CURSOR}")
+}
+
 pub(crate) fn popup_block<'a>(title: impl Into<ratatui::text::Line<'a>>) -> Block<'a> {
     Block::default()
         .borders(Borders::ALL)
@@ -634,5 +646,17 @@ mod format_tests {
         assert_eq!(age(NOW, NOW - 7200), "2h");
         assert_eq!(age(NOW, NOW - 200_000), "2d");
         assert_eq!(age(NOW, NOW + 50), "0s");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_draft_scrolls_to_keep_the_cursor_in_sight() {
+        assert_eq!(draft_text("abc", 5), "abc▎");
+        assert_eq!(draft_text("abcd", 5), "abcd▎");
+        assert_eq!(draft_text("abcdef", 5), "…def▎");
     }
 }

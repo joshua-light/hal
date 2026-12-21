@@ -8,7 +8,8 @@ behave. Keys are named as the default IDE scheme has them; see
 ## Notes
 
 From Sessions, press `Tab` for Notes. Press `Ctrl+N` (`a` or `n` in Vim),
-type a title, then `Enter` to start writing. `F1` or `Ctrl+S` saves and
+type a title into the new outline row, then `Enter` to start writing (`Esc`
+cancels). `F1` or `Ctrl+S` saves and
 returns to the outline. `c` adds a subpage under the selection. Use `i` to
 search over 6,800 Material Design icons by name (requires a Nerd Font v3).
 

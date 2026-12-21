@@ -10,6 +10,8 @@ use std::{
 };
 use uuid::Uuid;
 
+/// What a page wears until it is given an icon of its own.
+pub(crate) const PAGE_ICON: char = '󱇗';
 pub(crate) const TRASH_DAYS: i64 = 30;
 const DAY: i64 = 86400;
 
@@ -44,7 +46,7 @@ impl Page {
             id: Uuid::new_v4().to_string(),
             title,
             parent,
-            icon: '󱇗',
+            icon: PAGE_ICON,
             archived: false,
             trash: None,
         }
