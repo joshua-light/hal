@@ -29,6 +29,7 @@ pub(super) fn apply_state_hint(parsed: SessionState, hint: SessionState) -> Sess
         SessionState::Idle
         | SessionState::WaitingForInput
         | SessionState::Question
+        | SessionState::Background
         | SessionState::Starting => parsed,
     }
 }

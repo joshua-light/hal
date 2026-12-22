@@ -50,8 +50,8 @@ pub use io::{
 pub(crate) use messages::{extract_cwd, extract_started_at, full_text};
 pub use messages::{
     extract_first_user_message, extract_last_activity, extract_last_assistant_message,
-    extract_last_user_message, extract_messages, extract_metadata, extract_token_totals,
-    parse_timestamp_ms, AUTOMATION_ROLE,
+    extract_last_reply, extract_last_user_message, extract_messages, extract_metadata,
+    extract_recap, extract_token_totals, parse_timestamp_ms, AUTOMATION_ROLE,
 };
 pub(crate) use render::{NO_CONTENT, NO_TEXT_CONTENT, THINKING_MARKER, TOOL_MARKER_PREFIX};
 pub use state::{
@@ -100,6 +100,13 @@ pub(crate) fn extract_last_assistant_message_for(
         AgentKind::Codex => codex::extract_last_assistant_message(entries),
         AgentKind::Harness => harness::extract_last_assistant_message(entries),
     }
+}
+
+/// How the newest reply of `kind`'s transcript ends (see
+/// [`messages::closing_paragraph`]).
+pub(crate) fn closing_words(kind: AgentKind, entries: &[Value]) -> Option<String> {
+    let reply = extract_last_assistant_message_for(kind, entries)?;
+    Some(messages::closing_paragraph(&reply))
 }
 
 /// [`extract_token_totals`] in `kind`'s transcript dialect.

@@ -7,6 +7,7 @@
 //! tick, no spend. Every tick's outcome hits `state.json` before the next
 //! one starts, so killing the hub mid-flight costs at most one tick.
 
+use super::duty::Duty;
 use super::spec::TriggerKind;
 use super::{trigger, Event, Spec};
 use crate::wake::{Stamp, Wake};
@@ -35,10 +36,13 @@ const PARKED_POLL: Duration = Duration::from_secs(3);
 /// just the child — is gone (killed, crashed, machine slept).
 const STALE_TICK_GRACE_S: i64 = 60;
 
-/// Start the manager. Aborting the returned handle stops discovery; running
-/// agent loops are aborted with it via the map it owns.
+/// Start the manager. It runs agents only while it holds the [`Duty`], so a
+/// second hal waits here and takes over when the first one quits. Aborting
+/// the returned handle stops discovery; running agent loops are aborted with
+/// it via the map it owns.
 pub fn spawn(tx: mpsc::Sender<TickReport>) -> JoinHandle<()> {
     tokio::spawn(async move {
+        let _duty = on_duty().await;
         let mut loops: HashMap<PathBuf, JoinHandle<()>> = HashMap::new();
         loop {
             let dirs = tokio::task::spawn_blocking(super::agent_dirs)
@@ -63,6 +67,25 @@ pub fn spawn(tx: mpsc::Sender<TickReport>) -> JoinHandle<()> {
             tokio::time::sleep(DISCOVER_EVERY).await;
         }
     })
+}
+
+/// Wait for the [`Duty`]: at once in the only hal, else until the one that
+/// has it quits.
+async fn on_duty() -> Duty {
+    let mut waiting = false;
+    loop {
+        match Duty::take() {
+            Ok(Some(duty)) => {
+                info!("harness: supervising the agents");
+                return duty;
+            }
+            Ok(None) if !waiting => info!("harness: another hal supervises the agents"),
+            Err(e) if !waiting => warn!("harness: cannot lock the supervision: {}", e),
+            _ => {}
+        }
+        waiting = true;
+        tokio::time::sleep(DISCOVER_EVERY).await;
+    }
 }
 
 async fn agent_loop(dir: PathBuf, tx: mpsc::Sender<TickReport>) {

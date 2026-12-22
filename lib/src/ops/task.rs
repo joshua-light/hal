@@ -171,6 +171,30 @@ pub fn task_artifact_add_text(
     })
 }
 
+/// Hand a card to the router: into In Progress, with the `kind` it is routed
+/// by when the caller names one. The board's wake goes out with the move, so
+/// an agent that watches the board sees it at once. A card already there
+/// stays as it is; one that is past it is refused, because taking up finished
+/// work again is a decision, and the board has a key for it.
+pub fn task_start(task_id: &str, kind: Option<String>) -> Result<TaskState, OpError> {
+    let card = load_state(task_id)?;
+    if matches!(card.status, TaskStatus::Review | TaskStatus::Done) {
+        return Err(OpError::Conflict {
+            msg: format!(
+                "not started: the card is in {}, reopen it on the board",
+                card.status.as_str()
+            ),
+            recipe: None,
+        });
+    }
+    update_task(task_id, |s| {
+        s.status = TaskStatus::Running;
+        if kind.is_some() {
+            s.kind = kind;
+        }
+    })
+}
+
 /// Finish a card the way its own session would say it is finished: the
 /// closing note first, when there is one, then the card to Done. The note
 /// goes first because it is the record of what was done, and because it is

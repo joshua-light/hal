@@ -39,6 +39,52 @@ pub fn extract_last_assistant_message(entries: &[Value]) -> Option<String> {
         .find_map(|e| full_text(e.get("message")?.get("content")?, &["text"]))
 }
 
+/// How the reply to the newest prompt ends (see [`closing_paragraph`]).
+/// `None` until the agent said something: the reply to an older prompt says
+/// nothing about this turn.
+pub fn extract_last_reply(entries: &[Value]) -> Option<String> {
+    let text = extract_last_assistant_message(since_last_prompt(entries))?;
+    Some(closing_paragraph(&text))
+}
+
+/// Claude Code's recap of where the session stands (`system/away_summary`),
+/// while no newer prompt outdates it.
+pub fn extract_recap(entries: &[Value]) -> Option<String> {
+    let recap = since_last_prompt(entries)
+        .iter()
+        .rev()
+        .find(|e| e.get("subtype").and_then(|s| s.as_str()) == Some("away_summary"))?
+        .get("content")?
+        .as_str()?;
+    // Every recap closes with the same advice on how to stop them.
+    let text = recap
+        .trim()
+        .trim_end_matches("(turn off recaps in /config)")
+        .trim_end();
+    Some(text.to_string()).filter(|t| !t.is_empty())
+}
+
+pub(super) fn has_prompt(entries: &[Value]) -> bool {
+    entries.iter().any(is_prompt)
+}
+
+fn is_prompt(entry: &Value) -> bool {
+    entry.get("type").and_then(|t| t.as_str()) == Some("user") && is_meaningful_entry(entry)
+}
+
+/// The entries after the newest prompt.
+fn since_last_prompt(entries: &[Value]) -> &[Value] {
+    let prompt = entries.iter().rposition(is_prompt);
+    &entries[prompt.map_or(0, |at| at + 1)..]
+}
+
+/// The last paragraph of `text` on one line, cut to a glance.
+pub(crate) fn closing_paragraph(text: &str) -> String {
+    let last = text.trim().rsplit("\n\n").next().unwrap_or_default();
+    let words: Vec<&str> = last.split_whitespace().collect();
+    truncate_str(&words.join(" "), 300)
+}
+
 /// Every text block of a message `content` — a bare string, or an array of
 /// typed blocks of which those typed `text_types` count — trimmed and joined
 /// by blank lines. `None` when nothing is left: a turn of only tool calls
@@ -266,6 +312,51 @@ pub fn extract_token_totals(entries: &[Value]) -> (u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    fn prompt(text: &str) -> Value {
+        json!({"type": "user", "message": {"content": text}})
+    }
+
+    fn reply(text: &str) -> Value {
+        json!({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+    }
+
+    fn recap(text: &str) -> Value {
+        json!({"type": "system", "subtype": "away_summary", "content": text, "isMeta": false})
+    }
+
+    #[test]
+    fn a_reply_is_known_by_its_closing_paragraph() {
+        let entries = [
+            prompt("fix it"),
+            reply("Fixed.\n\nTests pass.\nShall I\npush?"),
+        ];
+
+        assert_eq!(
+            extract_last_reply(&entries).as_deref(),
+            Some("Tests pass. Shall I push?")
+        );
+    }
+
+    // Until the agent speaks, what it said in the turn before is no answer
+    // to "what is it doing".
+    #[test]
+    fn a_new_prompt_outdates_the_reply_and_the_recap() {
+        let mut entries = vec![
+            prompt("fix it"),
+            reply("Fixed."),
+            recap("It is fixed. Next, you push. (turn off recaps in /config)"),
+        ];
+        assert_eq!(
+            extract_recap(&entries).as_deref(),
+            Some("It is fixed. Next, you push.")
+        );
+
+        entries.push(prompt("push it"));
+        assert_eq!(extract_recap(&entries), None);
+        assert_eq!(extract_last_reply(&entries), None);
+    }
 
     /// A notice hal injected is its own role, shows its body rather than
     /// the marker line, and never answers "what did the user last say".

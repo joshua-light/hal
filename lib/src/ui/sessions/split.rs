@@ -3,16 +3,17 @@
 //!
 //! The sidebar reads like an explorer tree. Each project opens with its
 //! name and a horizontal rule to the edge, and its sessions follow beneath
-//! it, terminals set off by a gap. A session row is only the dot and the title, so
-//! the sidebar stays narrow; branch, model and context go up into the
-//! dock's border, for the one session on screen.
+//! it, terminals set off by a gap. A session row is only the dot and the
+//! title, and under it, dim, what the session is doing
+//! (`[ui].session_activity`): the dock shows one session, the sidebar has to
+//! say what the others are up to.
 
 use super::{
     dot_color, hold_header_above, keep_in_view, render_hold_header, render_no_sessions, row_title,
     session_mark, CardMarks,
 };
 use crate::app::{App, Dock, View};
-use crate::models::{ProjectGroup, SessionInfo, SessionKind, SessionState};
+use crate::models::{first_line_truncated, ProjectGroup, SessionInfo, SessionKind, SessionState};
 use crate::ui::now_ms;
 use crate::ui::palette::{
     handoff_row_bg, selected_handoff_row_bg, unfocused_handoff_row_bg, DIM_TEXT,
@@ -45,6 +46,13 @@ enum Row<'a> {
         index: usize,
         session: &'a SessionInfo,
     },
+    /// What the session above is doing.
+    Activity {
+        group: usize,
+        index: usize,
+        session: &'a SessionInfo,
+        text: String,
+    },
     Gap,
 }
 
@@ -53,6 +61,7 @@ enum Row<'a> {
 /// the first terminal builds the tree.
 fn rows(app: &App) -> Vec<Row<'_>> {
     let groups = &app.sessions.groups;
+    let activity_on = crate::config::get().ui.session_activity;
     let mut rows = Vec::new();
     for (gi, group) in groups.iter().enumerate() {
         if hold_header_above(groups, gi) > 0 {
@@ -71,6 +80,15 @@ fn rows(app: &App) -> Vec<Row<'_>> {
                 index: si,
                 session,
             });
+            let activity = activity_on.then(|| session.activity()).flatten();
+            if let Some(text) = activity {
+                rows.push(Row::Activity {
+                    group: gi,
+                    index: si,
+                    session,
+                    text,
+                });
+            }
         }
         rows.push(Row::Gap);
     }
@@ -104,11 +122,12 @@ fn render_sidebar(frame: &mut Frame, split: Split, app: &mut App) {
         })
         .map(|bar| bar - usize::from(bar > 0 && matches!(rows[bar - 1], Row::Hold)));
     if let (Some(sel), Some(top)) = (selected, group_top) {
+        let two_rows = matches!(rows.get(sel + 1), Some(Row::Activity { .. }));
         keep_in_view(
             &mut scroll,
             top as u16,
             sel as u16,
-            sel as u16 + 1,
+            sel as u16 + 1 + u16::from(two_rows),
             area.height,
         );
     }
@@ -130,6 +149,15 @@ fn render_sidebar(frame: &mut Frame, split: Split, app: &mut App) {
                 let marks = CardMarks::of(app, *group, *index, session);
                 render_session(frame, line, session, marks, split, now);
             }
+            Row::Activity {
+                group,
+                index,
+                session,
+                text,
+            } => {
+                let marks = CardMarks::of(app, *group, *index, session);
+                render_activity(frame, line, text, marks, split);
+            }
             Row::Gap => {}
         }
     }
@@ -138,7 +166,9 @@ fn render_sidebar(frame: &mut Frame, split: Split, app: &mut App) {
         .skip(scroll as usize)
         .take(area.height as usize)
         .map(|r| match r {
-            Row::Session { group, index, .. } => Some((*group, *index)),
+            Row::Session { group, index, .. } | Row::Activity { group, index, .. } => {
+                Some((*group, *index))
+            }
             _ => None,
         })
         .collect();
@@ -174,6 +204,20 @@ fn render_session(
     let mut row = Paragraph::new(Line::from(spans));
     if let Some(bg) = row_background(marks, split) {
         row = row.style(Style::default().bg(bg));
+    }
+    frame.render_widget(row, area);
+}
+
+/// The row under a session's title, starting where the title does. It shares
+/// the title's background, so the cursor covers both.
+fn render_activity(frame: &mut Frame, area: Rect, text: &str, marks: CardMarks, split: Split) {
+    const INDENT: usize = 3;
+    let room = (area.width as usize).saturating_sub(INDENT + 1);
+    let text = first_line_truncated(text, room);
+    let mut row =
+        Paragraph::new(format!("{:INDENT$}{text}", "")).style(Style::default().fg(DIM_TEXT));
+    if let Some(bg) = row_background(marks, split) {
+        row = row.style(Style::default().fg(DIM_TEXT).bg(bg));
     }
     frame.render_widget(row, area);
 }
@@ -398,6 +442,31 @@ mod tests {
             assert!(rows.iter().any(|r| r.contains("outside tmux")), "{rows:#?}");
             // The next attach starts at the dock's inner size.
             assert_eq!(app.render.dock_size, (8, 120 - 32 - 1 - 2));
+        });
+    }
+
+    // Both rows answer to the mouse and take the cursor's background.
+    #[test]
+    fn a_session_says_what_it_is_doing_under_its_title() {
+        crate::test_util::with_temp_home(|| {
+            let mut app = app_with(SessionInfo {
+                session_id: "a-1".into(),
+                title: Some("Fix auth".into()),
+                state: SessionState::Background,
+                recap: Some("The build runs; then I test it.".into()),
+                tmux_session: None,
+                ..crate::test_util::session_info()
+            });
+            let rows = render(&mut app, 120, 6);
+
+            assert!(rows[1].contains("● Fix auth"), "{rows:#?}");
+            assert!(rows[2].starts_with("   The build runs;"), "{rows:#?}");
+            assert_eq!(app.render.split.rows[1], Some((0, 0)));
+            assert_eq!(app.render.split.rows[2], Some((0, 0)));
+
+            app.sessions.groups[0].sessions[0].state = SessionState::Idle;
+            let rows = render(&mut app, 120, 6);
+            assert!(!rows.iter().any(|r| r.contains("The build")), "{rows:#?}");
         });
     }
 

@@ -62,7 +62,8 @@ the TUI see each other's changes.
   `popups/` for overlays, `status_bar` for the key hints.
 - `sessions/`: read-only discovery of Claude, Pi, Codex and `hal-code` CLI
   sessions.
-  `scanner` merges them into `SessionInfo`s; `index` is the archive the
+  `scanner` merges them into `SessionInfo`s; `screen` reads the dialog open
+  on a session's tmux pane, which no transcript has while it is open; `index` is the archive the
   session finder searches.
 - `conversation/`: transcript parsing. `classify` is the one session-state
   machine; each dialect (Claude, `pi/`, `codex/`) adapts to it through
@@ -78,7 +79,8 @@ the TUI see each other's changes.
   a session lost with its server starts again. The scanner worker runs a
   round at startup and on every 10 s reconcile.
 - `harness/`: persistent agents: spec, triggers, supervisor, one tick,
-  state and notes.
+  state and notes. The supervisor runs in one hal at a time, the one that
+  holds `Duty` (`~/.hal/supervisor.lock`).
 - `metrics/`: cost and token analysis over every transcript.
 - `resource_stats`: the Resources tab's report, from the broker's hold
   ledger. Pure over a `Snapshot`.
@@ -125,6 +127,7 @@ cover the runtime.
 | Wakes | `~/.hal/wake/<name>` | `wake` |
 | Hidden Inbox items | `~/.hal/inbox.json` | `inbox` |
 | Accounts, resources | `~/.hal/resources.toml`; broker state in `~/.hal/resources/` | broker, `resources` |
+| What a `session wait --as` reader was told | `~/.hal/news/<reader>.json` | `sessions::news` |
 | Pi heartbeats | `~/.hal/pi-heartbeats/<tmux>.json` | `sessions::pi_bridge` |
 | Titles, logs | the cache dir: `session-titles.json`, `hal_*.log` | `title`, `logging` |
 | Agent transcripts | `~/.claude/`, `~/.pi/agent/sessions/`, `~/.codex/sessions/`, `<data dir>/harness/` | the agents (read-only) |

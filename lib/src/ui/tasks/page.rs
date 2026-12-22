@@ -405,6 +405,7 @@ fn state_word(
     Some(
         match sessions.get(tmux).map(|s| &s.state) {
             Some(SessionState::Processing) => "working",
+            Some(SessionState::Background) => "running in the background",
             Some(SessionState::WaitingForInput | SessionState::Question) => "needs input",
             Some(SessionState::Idle) if t.status == TaskStatus::Planning => "plan ready",
             Some(SessionState::Idle) => "idle",

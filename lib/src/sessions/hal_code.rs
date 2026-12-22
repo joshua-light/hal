@@ -160,6 +160,10 @@ fn live_card(agent_id: &str, live: Live, tmux_session: Option<String>) -> Sessio
             hint: live.hint,
         }),
         is_thinking: false,
+        state_since: None,
+        last_reply: None,
+        recap: None,
+        dialog: None,
         context_tokens: Some(live.context)
             .filter(|n| *n > 0)
             .or_else(|| saved.and_then(|d| d.context_tokens)),
@@ -194,6 +198,10 @@ fn inactive_card(agent_id: &str, path: PathBuf, saved: Digest) -> SessionInfo {
         tmux_session: None,
         current_tool: None,
         is_thinking: false,
+        state_since: None,
+        last_reply: None,
+        recap: None,
+        dialog: None,
         context_tokens: saved.context_tokens,
         tool_uses_count: saved.tool_uses,
         cwd: saved.cwd,

@@ -70,9 +70,9 @@ pub use render_state::{RenderState, SplitAreas, Targets};
 pub(crate) use resources_view::now as resources_now;
 pub use resources_view::ResourcesView;
 pub use sessions::{
-    AgentPickerState, Dock, FinderLine, ModelPickerChoice, ModelPickerState, Period, RenameSubmit,
-    RespawnChoice, RespawnPickerState, SessionFinderChoice, SessionFinderState, SessionsLayout,
-    SessionsView, TaskLinkAction, TaskLinkChoice, TaskLinkPickerState,
+    AgentPickerState, Dock, FinderLine, ModelPickerChoice, ModelPickerState, Period, Question,
+    RenameSubmit, RespawnChoice, RespawnPickerState, SessionFinderChoice, SessionFinderState,
+    SessionsLayout, SessionsView, TaskLinkAction, TaskLinkChoice, TaskLinkPickerState,
 };
 pub use settings::{color_text, settings_lines, Setting, SettingKind, SettingsLine, SettingsView};
 pub use view::{visible_tabs, PendingClose, Tab, View, TABS};
@@ -97,6 +97,9 @@ pub struct App {
     /// methods.
     pub render: RenderState,
     pub should_quit: bool,
+    /// Whether the terminal window the hub runs in has the focus. False
+    /// until the terminal first says so, and forever in one that never does.
+    pub window_focused: bool,
     pub last_refresh: Instant,
     pub live_view: Option<LiveView>,
     pub status_msg: Option<(String, Instant)>,
@@ -215,6 +218,7 @@ impl App {
             detail_loading: false,
             render: RenderState::default(),
             should_quit: false,
+            window_focused: false,
             last_refresh: Instant::now(),
             live_view: None,
             status_msg: None,

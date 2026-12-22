@@ -237,6 +237,10 @@ fn build_session_info(
         tmux_session,
         current_tool: conversation::codex::extract_current_tool(&tail),
         is_thinking: conversation::codex::is_currently_thinking(&tail),
+        state_since: None,
+        last_reply: conversation::closing_words(AgentKind::Codex, &tail),
+        recap: None,
+        dialog: None,
         context_tokens: conversation::codex::extract_context_tokens(&tail),
         tool_uses_count,
     })
@@ -274,6 +278,10 @@ fn process_only_card(
         tmux_session,
         current_tool: None,
         is_thinking: false,
+        state_since: None,
+        last_reply: None,
+        recap: None,
+        dialog: None,
         context_tokens: None,
         tool_uses_count: 0,
     }

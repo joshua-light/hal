@@ -101,6 +101,10 @@ pub(super) fn spawning_placeholder(watch: &SpawnWatch) -> SessionInfo {
         tmux_session: Some(watch.tmux_name.clone()),
         current_tool: None,
         is_thinking: false,
+        state_since: None,
+        last_reply: None,
+        recap: None,
+        dialog: None,
         context_tokens: None,
         tool_uses_count: 0,
     };

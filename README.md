@@ -23,8 +23,10 @@ function) to `hal-new` yourself: until you do, new sessions exit at once.
   its session.
 - **Sessions**: every agent session in a list, the selected one's tmux pane
   live beside it. A dot shows each session's state: blinking white while it
-  works, green when it is done and waits for you, blue when it asks a
-  question, gray when it idles or is on hold. Spawn, attach, resume, rename,
+  works, steady white when its turn is over but a command it started still
+  runs, green when it is done and waits for you, blue when it asks a
+  question, gray when it idles or is on hold. Under each name, what it is
+  [doing or asking](docs/guide.md#what-a-session-is-doing). Spawn, attach, resume, rename,
   link to a task, or continue on another account.
 - **[Notes](docs/guide.md#notes)**: a personal tree of Markdown pages with
   searchable icons, links and backlinks. Write in place with Vim motions or

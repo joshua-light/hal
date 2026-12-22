@@ -6,7 +6,7 @@ use crate::config;
 use crate::conversation;
 use crate::models::{SessionDetail, SessionInfo, SessionKind, SessionState};
 use crate::platform::process::{Process, ProcessInfo};
-use crate::sessions::{claude, codex, hal_code, pi, terminal};
+use crate::sessions::{claude, codex, hal_code, pi, screen, terminal};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -17,8 +17,8 @@ pub use claude::paths::{find_jsonl, find_jsonl_anywhere, scratch_project_dir_nam
 /// first, idle after them, inactive last; within a bucket newest first with
 /// session id as the deterministic tiebreak.
 ///
-/// The bucket is deliberately coarse: Processing, WaitingForInput and
-/// Question all rank equally because they flip between each other every few
+/// The bucket is deliberately coarse: Processing, WaitingForInput, Question
+/// and Background all rank equally because they flip between each other every few
 /// seconds while agents work, and sorting on those flips would swap cards
 /// under the cursor on every scan tick (the selection follows the session id
 /// to its new slot, so a keypress could advance the selection logically while
@@ -68,6 +68,7 @@ pub fn scan_sessions() -> Vec<SessionInfo> {
         sessions.extend(hal_code::scan(&hal_code_agents, &titles));
     }
     sessions.extend(terminal::scan(&titles));
+    screen::read_dialogs(&mut sessions);
 
     // The tool-use count cache is shared by every backend, so evict it here,
     // after all scans, with every live path this tick. (conversation's other
@@ -115,6 +116,7 @@ pub fn refresh_process_liveness(sessions: &mut [SessionInfo]) -> bool {
         {
             session.state = SessionState::Inactive;
             session.tmux_session = None;
+            session.dialog = None;
             changed = true;
         }
     }

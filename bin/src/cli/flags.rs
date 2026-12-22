@@ -16,6 +16,17 @@ pub(super) struct Flags {
     pub(super) priority: Option<String>,
     pub(super) title: Option<String>,
     pub(super) json: bool,
+    /// `session` flags: how much of the screen to read, the states to wait
+    /// for, and whose memory says which of them are new.
+    pub(super) lines: Option<usize>,
+    pub(super) until: Option<String>,
+    pub(super) reader: Option<String>,
+}
+
+/// The names a verb takes before its first flag, and the flags.
+pub(super) fn leading_names(args: &[String]) -> (&[String], &[String]) {
+    let flags = args.iter().position(|a| a.starts_with("--"));
+    args.split_at(flags.unwrap_or(args.len()))
 }
 
 pub(super) fn parse_flags(args: &[String]) -> Result<Flags, CliError> {
@@ -39,6 +50,19 @@ pub(super) fn parse_flags(args: &[String]) -> Result<Flags, CliError> {
                     v.parse()
                         .map_err(|e| CliError::Usage(format!("--wait-secs: {}", e)))?,
                 );
+            }
+            "--lines" => {
+                let v = next_value(args, &mut i, "--lines")?;
+                f.lines = Some(
+                    v.parse()
+                        .map_err(|e| CliError::Usage(format!("--lines: {}", e)))?,
+                );
+            }
+            "--until" => {
+                f.until = Some(next_value(args, &mut i, "--until")?);
+            }
+            "--as" => {
+                f.reader = Some(next_value(args, &mut i, "--as")?);
             }
             "--dry-run" => {
                 f.dry_run = true;
@@ -95,7 +119,7 @@ fn next_value(args: &[String], i: &mut usize, name: &str) -> Result<String, CliE
     Ok(v)
 }
 
-/// Every value-less flag of every verb: [`parse_flags`] (`board`, `open`),
+/// Every value-less flag of every verb: [`parse_flags`] (`session`, `board`, `open`),
 /// `agent`, `usage`, and the broker behind `resource`. The help scan treats
 /// any other `--flag` as taking a value, so a boolean missing here hides a
 /// `-h` after it and the verb runs for real. No verb gives one of these

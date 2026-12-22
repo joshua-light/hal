@@ -137,6 +137,10 @@ impl App {
             self.sessions.holds.retain_existing(&live_ids);
         }
 
+        self.sessions
+            .questions
+            .note(&sessions, &self.sessions.holds);
+
         self.last_refresh = Instant::now();
 
         let spawn_watch_fired = self.check_spawn_watches(&sessions, Instant::now());

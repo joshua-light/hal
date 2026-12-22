@@ -11,14 +11,12 @@
 //! `p` key pastes, so they show on the board where the user already looks,
 //! and `hal open` refuses a hand-over for a card that has none.
 
-use std::io::{IsTerminal, Read};
-
-use super::{parse_flags, print_json, CliError};
+use super::{parse_flags, piped_stdin, print_json, CliError};
 use hal_lib::ops;
 use hal_lib::tasks::store::{self, TaskPriority};
 use hal_lib::tasks::{parse_tags, PersonalBoard};
 
-const VERBS: &str = "`add`, `show`, `note`, `notes` or `done`";
+const VERBS: &str = "`add`, `show`, `start`, `note`, `notes` or `done`";
 
 pub(crate) fn board_subcommand(args: &[String]) -> Result<(), CliError> {
     let (verb, rest) = args
@@ -27,6 +25,7 @@ pub(crate) fn board_subcommand(args: &[String]) -> Result<(), CliError> {
     match verb.as_str() {
         "add" => board_add(rest),
         "show" => board_show(rest),
+        "start" => board_start(rest),
         "note" => board_note(rest),
         "notes" => board_notes(rest),
         "done" => board_done(rest),
@@ -125,6 +124,26 @@ fn board_show(args: &[String]) -> Result<(), CliError> {
     Ok(())
 }
 
+/// `hal board start --task ID [--kind WORD]`
+///
+/// Put a card in progress. hal starts nothing itself: an agent that watches
+/// the board picks the card up, by its kind. Emits
+/// `{"ok":true,"task_id":…,"status":"running","kind":…}`; a null kind is
+/// worth a look, since a router has nothing to place such a card by.
+fn board_start(args: &[String]) -> Result<(), CliError> {
+    let f = parse_flags(args)?;
+    let task_id = super::require_task(&f)?;
+    let kind = f.kind.as_deref().map(known_kind).transpose()?;
+    let state = ops::task::task_start(&task_id, kind)?;
+    print_json(&serde_json::json!({
+        "ok": true,
+        "task_id": state.task_id,
+        "status": state.status.as_str(),
+        "kind": state.kind,
+    }));
+    Ok(())
+}
+
 /// `hal board note --task ID [--text TEXT]`
 ///
 /// Append a note to the card: `--text`, or stdin when there is none, so a
@@ -155,22 +174,6 @@ fn board_note(args: &[String]) -> Result<(), CliError> {
         "status": state.status.as_str(),
     }));
     Ok(())
-}
-
-/// The note's text when it was piped in. A terminal on stdin means the
-/// caller forgot `--text`, which is a usage error rather than a hang.
-fn piped_stdin() -> Result<String, CliError> {
-    let mut stdin = std::io::stdin();
-    if stdin.is_terminal() {
-        return Err(CliError::Usage(
-            "--text is required (or pipe the note on stdin)".into(),
-        ));
-    }
-    let mut text = String::new();
-    stdin
-        .read_to_string(&mut text)
-        .map_err(|e| CliError::Other(format!("read stdin: {}", e)))?;
-    Ok(text)
 }
 
 /// `hal board notes --task ID [--json]`
@@ -384,6 +387,30 @@ mod tests {
                 PersonalBoard::load().get(&id).unwrap().status,
                 TaskStatus::Review
             );
+        });
+    }
+
+    #[test]
+    fn start_moves_a_card_in_progress_and_wakes_the_board() {
+        with_tempdir_home(|| {
+            board_add(&argv(&["--text", "Cache research"])).expect("add");
+            let id = PersonalBoard::load().tasks()[0].task_id.clone();
+            let wake = hal_lib::wake::Wake::named("board").unwrap();
+            let before = wake.last();
+
+            board_start(&argv(&["--task", &id])).expect("start");
+
+            let status = || PersonalBoard::load().get(&id).unwrap().status;
+            assert_eq!(status(), TaskStatus::Running);
+            assert_ne!(wake.last(), before);
+
+            // Finished work is not started again by accident.
+            board_done(&argv(&["--task", &id])).expect("done");
+            assert!(matches!(
+                board_start(&argv(&["--task", &id])),
+                Err(CliError::Conflict { .. })
+            ));
+            assert_eq!(status(), TaskStatus::Done);
         });
     }
 

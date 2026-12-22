@@ -252,7 +252,9 @@ A persistent agent is a folder `~/.hal/agents/<name>/` with an
 `agent.toml`. While the TUI runs, it supervises every enabled agent: an
 inbox file, a poll command's output or a timer becomes one bounded
 `claude -p` run with the spec's tools, permissions and budget. Between events
-an agent costs nothing.
+an agent costs nothing. With two hals open, the first one supervises and the
+other takes over when it quits; the runs use the account of the one that
+supervises.
 
 A polling agent can also list wakes (`trigger.wake = ["board"]`). A wake is
 a "look now" with no payload: the poll runs within a second instead of at the
@@ -349,6 +351,33 @@ answer while the item is listed, so the source is asked once; a source that
 caches its answers (`bitbucket-server` keys them by the PR's description)
 makes the next ask cheap too. Anything on stderr and a non-zero exit is an error: hal keeps the
 source's last listing and shows the error's last line under the list.
+
+## What a session is doing
+
+In the split layout a second row under each session's name says what goes on
+in it (`[ui].session_activity`):
+
+- While it works: how its newest reply ends.
+- While it asks: the question, or what a permission is for. hal reads it off
+  the session's screen, so a Codex session that waits for a permission turns
+  blue too, though Codex writes that nowhere.
+- Once it stopped: Claude Code's own recap of where it stands, written after a
+  few minutes alone, or else how its last reply ends.
+
+A steady white dot is a session whose turn is over while a command or monitor
+it started still runs. It may go on by itself, so it does not count as waiting
+for you; but it can also be a dev server that never ends.
+
+When a session starts to ask while hal's window is not in front, a desktop
+notification says so (`[ui].notify_questions`).
+
+Scripts and agents get the same from `hal session list`, `read`, `send` and
+`wait` (see `hal help session`). An agent that looks after others waits for
+the next one that stops instead of reading every screen on a timer:
+
+```sh
+hal session wait --as lead --until question,waiting
+```
 
 ## Handing off to a fresh session
 

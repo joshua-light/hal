@@ -1,4 +1,5 @@
 use crate::titles::Titles;
+use crate::workers;
 use hal_lib::app::App;
 use hal_lib::sessions::count;
 use hal_lib::{config, harness, metrics, models, spend, ui, usage};
@@ -60,7 +61,11 @@ pub(crate) fn apply_scan_msg(app: &mut App, msg: ScanMsg, titles: &Titles) -> bo
     match msg {
         ScanMsg::SessionList(mut sessions) => {
             titles.queue_missing(&mut sessions);
-            return app.update_sessions(sessions);
+            let changed = app.update_sessions(sessions);
+            for question in app.take_question_news() {
+                workers::spawn_notification(question);
+            }
+            return changed;
         }
         ScanMsg::TaskStats(stats) => app.tasks.board.update_stats(stats),
         ScanMsg::SessionIndex(index) => app.update_session_index(index),

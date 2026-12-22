@@ -169,19 +169,29 @@ fn read_raw_sessions() -> Vec<RawSession> {
 ///
 /// Trusting the session file's `waiting` status lets us surface the blue
 /// `Question` state while the prompt is actually open. We can't tell *which*
-/// kind of prompt it is (the session file labels even AskUserQuestion as a
-/// "permission prompt"), so every live `waiting` session shows as `Question`.
-/// Only `waiting` is overridden; every other status defers to the transcript,
-/// which handles the many edge cases (interrupts, thinking, sub-agents, …).
+/// kind of prompt it is from the file, so every live `waiting` session shows
+/// as `Question`, and [`crate::sessions::screen`] reads what it asks.
+///
+/// The transcript is also blind to work that outlives a turn: it reads as a
+/// completed one, waiting for the user, while the session waits for its own
+/// background work. The status tells: `busy` while a background agent runs,
+/// `shell` while a command or monitor does.
+///
+/// Every other status defers to the transcript, which handles the many edge
+/// cases (interrupts, thinking, sub-agents, …).
 fn reconcile_with_session_status(
     transcript_state: SessionState,
     is_alive: bool,
     status: Option<&str>,
 ) -> SessionState {
-    if is_alive && status == Some("waiting") {
-        SessionState::Question
-    } else {
-        transcript_state
+    if !is_alive {
+        return transcript_state;
+    }
+    match (status, transcript_state) {
+        (Some("waiting"), _) => SessionState::Question,
+        (Some("busy"), SessionState::WaitingForInput) => SessionState::Processing,
+        (Some("shell"), SessionState::WaitingForInput) => SessionState::Background,
+        (_, state) => state,
     }
 }
 
@@ -352,8 +362,8 @@ fn scan_claude_sessions(titles: &HashMap<String, String>) -> Vec<SessionInfo> {
             };
 
             // The transcript can't see a prompt that's open but not yet
-            // answered; the session file's live status can. Surface `waiting`
-            // as the blue Question state while the prompt is open.
+            // answered, nor work that outlives its turn; the session file's
+            // live status can.
             let reconciled = reconcile_with_session_status(
                 derived.state.clone(),
                 is_alive,
@@ -389,6 +399,10 @@ fn scan_claude_sessions(titles: &HashMap<String, String>) -> Vec<SessionInfo> {
                 started_at: raw.started_at,
                 last_activity: derived.last_activity,
                 state: derived.state,
+                state_since: raw.status_updated_at,
+                last_reply: derived.last_reply,
+                recap: derived.recap,
+                dialog: None,
                 last_user_message: derived.last_user_message,
                 summary,
                 title,
@@ -454,14 +468,33 @@ mod tests {
     // Other statuses defer entirely to the transcript-derived state.
     #[test]
     fn non_waiting_status_defers_to_transcript_state() {
-        for status in [Some("busy"), Some("idle"), None] {
+        for status in [Some("idle"), None] {
+            for state in [SessionState::Processing, SessionState::WaitingForInput] {
+                assert_eq!(
+                    reconcile_with_session_status(state.clone(), true, status),
+                    state
+                );
+            }
+        }
+    }
+
+    // After the turn ends, a background agent keeps the status at "busy" and
+    // a command or monitor turns it to "shell". The transcript reads as a
+    // completed turn in both cases, which showed the session as waiting for
+    // the user while it waited for its own work.
+    #[test]
+    fn work_that_outlives_the_turn_is_not_waiting_for_the_user() {
+        let after_the_turn = |status| {
+            reconcile_with_session_status(SessionState::WaitingForInput, true, Some(status))
+        };
+
+        assert_eq!(after_the_turn("busy"), SessionState::Processing);
+        assert_eq!(after_the_turn("shell"), SessionState::Background);
+        // Mid-turn the transcript knows better than either.
+        for status in ["busy", "shell"] {
             assert_eq!(
-                reconcile_with_session_status(SessionState::Processing, true, status),
+                reconcile_with_session_status(SessionState::Processing, true, Some(status)),
                 SessionState::Processing
-            );
-            assert_eq!(
-                reconcile_with_session_status(SessionState::WaitingForInput, true, status),
-                SessionState::WaitingForInput
             );
         }
     }

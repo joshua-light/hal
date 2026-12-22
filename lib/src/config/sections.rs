@@ -212,6 +212,13 @@ pub struct UiConfig {
     /// draw the side without the keyboard dim. Off by default: the page's
     /// frame alone says where typing goes.
     pub dim_unfocused: bool,
+    /// Under each session that is not dormant, a second row in the split
+    /// layout's sidebar with what it is doing (see
+    /// [`SessionInfo::activity`](crate::models::SessionInfo::activity)).
+    pub session_activity: bool,
+    /// Post a desktop notification when a session starts to ask something
+    /// while the hub's window is not in front.
+    pub notify_questions: bool,
     /// The layout the Sessions tab opens on; `v` still cycles it.
     pub sessions_layout: StartLayout,
     /// Which keys the hub answers to: `"ide"` (arrows and editor chords) or
@@ -268,6 +275,8 @@ impl Default for UiConfig {
             _show_projects_tab: None,
             show_planning_column: false,
             dim_unfocused: false,
+            session_activity: true,
+            notify_questions: true,
             sessions_layout: StartLayout::default(),
             keys: Scheme::default(),
         }

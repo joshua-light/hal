@@ -1,5 +1,6 @@
 //! JSONL reading and streaming block counters.
 
+use super::messages::{extract_last_assistant_message, has_prompt};
 use log::debug;
 use serde_json::Value;
 #[cfg(test)]
@@ -32,6 +33,16 @@ pub fn read_jsonl_tail_for_state(path: &Path) -> Vec<Value> {
         tail.total_len
     );
     tail.entries
+}
+
+/// [`read_jsonl_tail_for_state`] that reads on until the agent said something
+/// or the prompt it works on is in view, however many tool calls ago.
+pub(super) fn read_jsonl_tail_for_reply(path: &Path) -> Vec<Value> {
+    read_tail_until(path, |e| {
+        let entry = std::slice::from_ref(e);
+        has_prompt(entry) || extract_last_assistant_message(entry).is_some()
+    })
+    .map_or_else(Vec::new, |tail| tail.entries)
 }
 
 /// Where [`read_tail_until`] stopped.

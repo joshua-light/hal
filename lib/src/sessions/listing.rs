@@ -38,7 +38,11 @@ impl Listing<'_> {
             "project": s.project_name,
             "cwd": s.cwd,
             "tmux": s.tmux_session,
+            "state_since": s.state_since,
             "last_user_message": s.last_user_message,
+            "last_reply": s.last_reply,
+            "recap": s.recap,
+            "dialog": s.dialog,
         })
     }
 }
@@ -46,6 +50,8 @@ impl Listing<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::SessionState;
+    use crate::sessions::screen::Dialog;
     use crate::test_util::session_info;
 
     fn named(title: &str) -> SessionInfo {
@@ -84,6 +90,22 @@ mod tests {
 
         assert_eq!(json["session_id"], "c301846a-a2da-404c-b870-9bd105098814");
         assert_eq!(json["title"], "Overruns");
+    }
+
+    // A caller learns what a session asks without reading its screen.
+    #[test]
+    fn json_carries_the_open_dialog() {
+        let dialog = Dialog::on(include_str!("fixtures/claude_question.txt")).map(Box::new);
+        let asking = SessionInfo {
+            state: SessionState::Question,
+            dialog,
+            ..named("Dots")
+        };
+
+        let json = Listing(&asking).json();
+
+        assert_eq!(json["state"], "question");
+        assert_eq!(json["dialog"]["choices"][1]["label"], "Blinking white");
     }
 
     #[test]

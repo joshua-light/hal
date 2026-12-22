@@ -1,9 +1,13 @@
 //! Mtime-keyed memoization of derived transcript state, plus the immutable
 //! first-user-message summaries and session cwds.
 
-use super::io::{read_cwd, read_first_user_message, read_jsonl_head, read_jsonl_tail_for_state};
+use super::io::{
+    read_cwd, read_first_user_message, read_jsonl_head, read_jsonl_tail_for_reply,
+    read_jsonl_tail_for_state,
+};
 use super::messages::{
-    extract_first_user_message, extract_last_activity, extract_last_user_message, extract_metadata,
+    extract_first_user_message, extract_last_activity, extract_last_reply,
+    extract_last_user_message, extract_metadata, extract_recap, has_prompt,
 };
 use super::state::{
     extract_context_tokens, extract_current_tool, extract_state_at, is_currently_thinking,
@@ -27,6 +31,8 @@ use std::time::SystemTime;
 pub struct StateDerivation {
     pub state: SessionState,
     pub last_user_message: Option<String>,
+    pub last_reply: Option<String>,
+    pub recap: Option<String>,
     pub last_activity: Option<u64>,
     pub git_branch: Option<String>,
     pub model: Option<String>,
@@ -42,6 +48,8 @@ impl StateDerivation {
         StateDerivation {
             state: SessionState::Idle,
             last_user_message: None,
+            last_reply: None,
+            recap: None,
             last_activity: None,
             git_branch: None,
             model: None,
@@ -59,6 +67,8 @@ impl StateDerivation {
         StateDerivation {
             state: extract_state_at(entries, Some(source)),
             last_user_message: extract_last_user_message(entries),
+            last_reply: extract_last_reply(entries),
+            recap: extract_recap(entries),
             last_activity: extract_last_activity(entries),
             git_branch,
             model,
@@ -113,27 +123,38 @@ pub fn state_derive_parse_count() -> u64 {
 /// entry or changed mtime) it re-reads the tail, re-derives, and updates the
 /// entry. The result is byte-for-byte identical to calling
 /// [`read_jsonl_tail_for_state`] + the `extract_*` family directly — the cache
-/// is purely a memoization layer keyed on mtime.
+/// is purely a memoization layer keyed on mtime — but for `last_reply`, which
+/// is looked for further back than the tail that settles the state.
 ///
 /// Returns `None` only when the file is missing/unstattable (mirroring the
 /// empty-Vec fallback of the uncached readers, which all degrade to defaults).
 pub fn derive_state_cached(path: &Path) -> Option<Arc<StateDerivation>> {
     let mtime = std::fs::metadata(path).ok()?.modified().ok()?;
 
-    {
+    let before = {
         let cache = state_cache().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((cached_mtime, derived)) = cache.get(path) {
-            if *cached_mtime == mtime {
+        match cache.get(path) {
+            Some((cached_mtime, derived)) if *cached_mtime == mtime => {
                 return Some(Arc::clone(derived));
             }
+            stale => stale.map(|(_, derived)| Arc::clone(derived)),
         }
-    }
+    };
 
     // Miss: read + derive outside the lock so concurrent spawn_blocking scans
     // of *other* paths aren't serialized behind this file's IO.
     let entries = read_jsonl_tail_for_state(path);
     STATE_DERIVE_PARSES.fetch_add(1, Ordering::Relaxed);
-    let derived = Arc::new(StateDerivation::derive(&entries, path));
+    let mut derived = StateDerivation::derive(&entries, path);
+    // A run of tool calls pushes the agent's last words out of the tail. The
+    // derivation before this one saw them; without one, read back for them.
+    if derived.last_reply.is_none() && !has_prompt(&entries) {
+        derived.last_reply = match before {
+            Some(before) => before.last_reply.clone(),
+            None => extract_last_reply(&read_jsonl_tail_for_reply(path)),
+        };
+    }
+    let derived = Arc::new(derived);
 
     let mut cache = state_cache().lock().unwrap_or_else(|e| e.into_inner());
     cache.insert(path.to_path_buf(), (mtime, Arc::clone(&derived)));
@@ -437,6 +458,41 @@ mod tests {
         assert_eq!(cwd_cached(&p).as_deref(), Some("/tmp/late"));
 
         let _ = std::fs::remove_file(&p);
+    }
+
+    // The tail that settles the state ends at the newest tool call. The reply
+    // sits further back, behind 200 KiB of results: found once by reading on,
+    // then kept while the tail shows neither a new reply nor a new prompt.
+    #[test]
+    fn the_last_reply_outlives_a_long_run_of_tool_calls() {
+        let _guard = PARSE_COUNTER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let p = fresh_jsonl("long-run");
+        let result = format!(
+            r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"t","content":"{}"}}]}}}}"#,
+            "x".repeat(2_000)
+        );
+        let call = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"Bash","input":{}}]}}"#;
+        let mut lines = vec![
+            r#"{"type":"user","message":{"content":"fix it"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"I run the tests."}]}}"#,
+        ];
+        lines.extend(std::iter::repeat_n(result.as_str(), 100));
+        lines.push(call);
+        write_jsonl(&p, &lines);
+
+        let said = |p: &Path| derive_state_cached(p).unwrap().last_reply.clone();
+        assert_eq!(said(&p).as_deref(), Some("I run the tests."));
+
+        lines.extend(std::iter::repeat_n(result.as_str(), 100));
+        lines.push(call);
+        write_jsonl(&p, &lines);
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(SystemTime::now() + std::time::Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(said(&p).as_deref(), Some("I run the tests."));
     }
 
     // retain_cached evicts entries whose paths are absent from the visited set,

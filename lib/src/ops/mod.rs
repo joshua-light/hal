@@ -16,10 +16,12 @@
 //!
 //! - `link`: act on a parsed `hal://` link (`hal open`).
 //! - `prompt`: deliver a prompt once a fresh session is ready for input.
+//! - `session`: find a live session, read its screen, prompt it, wait for it.
 //! - `task`: attach, list and remove a card's notes and attachments.
 
 pub mod link;
 pub mod prompt;
+pub mod session;
 pub mod task;
 
 /// Error type for domain ops. Mirrors the `CliError` variants domain code

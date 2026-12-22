@@ -3,7 +3,9 @@
 
 use crate::scan_msg::ScanMsg;
 use hal_lib::agent_runtime::SystemAgentRuntime;
+use hal_lib::app::Question;
 use hal_lib::inbox::{Act, Source};
+use hal_lib::platform::notification;
 use hal_lib::sessions::{count, scanner, watcher};
 use hal_lib::{config, harness, metrics, models, roster, send, spend, usage};
 use std::io;
@@ -14,6 +16,18 @@ use tokio::sync::mpsc;
 /// has exited, so a polling worker should stop instead of scanning on.
 async fn publish(tx: &mpsc::Sender<ScanMsg>, msg: ScanMsg) -> bool {
     tx.send(msg).await.is_ok()
+}
+
+/// Post a session's question to the desktop, off the event loop: the
+/// notifier is a process that takes its time to start.
+pub(crate) fn spawn_notification(question: Question) {
+    tokio::task::spawn_blocking(move || {
+        let title = format!("{} asks", question.session);
+        match notification::post(&title, &question.text) {
+            Ok(()) => log::info!("notified: {title}"),
+            Err(e) => log::warn!("notification: {e}"),
+        }
+    });
 }
 
 /// Poll subscription usage and recent-session counts.
@@ -57,8 +71,8 @@ pub(crate) fn spawn_spend(spend_tx: mpsc::Sender<ScanMsg>) {
     });
 }
 
-/// Persistent agents. The supervisor loops live in this process (one
-/// tokio task per agent dir); the TUI reads their state back from disk on
+/// Persistent agents. The supervisor loops live in one hal process (one
+/// tokio task per agent dir; see [`harness::duty::Duty`]); the TUI reads their state back from disk on
 /// a short timer and right after every tick report, so CLI-side changes
 /// (poke, pause, notes) show up too. Returns whether the supervisor runs.
 pub(crate) fn spawn_harness(harness_tx: mpsc::Sender<ScanMsg>) -> bool {

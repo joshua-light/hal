@@ -246,6 +246,9 @@ pub(crate) fn state_dot() -> &'static str {
 pub(crate) enum Dot {
     /// Work under way: white by default, blinking where it is drawn live.
     Working,
+    /// The turn is over but something it started still runs: the colour of
+    /// work under way, never blinking, since a dev server never ends.
+    Background,
     /// Done, or stopped, and waiting for you: green by default.
     Waiting,
     /// Asking you something: blue by default.
@@ -260,6 +263,7 @@ impl Dot {
     pub fn of(state: &SessionState) -> Self {
         match state {
             SessionState::Starting | SessionState::Processing => Dot::Working,
+            SessionState::Background => Dot::Background,
             SessionState::WaitingForInput => Dot::Waiting,
             SessionState::Question => Dot::Asking,
             SessionState::Idle | SessionState::Inactive => Dot::Resting,
@@ -278,7 +282,7 @@ impl Dot {
     pub fn steady(self) -> Color {
         let t = theme();
         match self {
-            Dot::Working => t.working,
+            Dot::Working | Dot::Background => t.working,
             Dot::Waiting => t.waiting,
             Dot::Asking => t.asking,
             Dot::Failed => t.failed,

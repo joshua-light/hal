@@ -7,7 +7,8 @@ full. The other verbs document themselves: `hal help <verb>`.
 
 - A verb prints one JSON object on one line of stdout, with `"ok": true` on
   success. The exceptions print plain text: `help`, `--no-tui`, `keys`,
-  `agent list` without `--json`, and `board notes` without `--json`.
+  `agent list`, `board show`, `board notes` and `session read` without
+  `--json`.
 - A failure prints `{"ok": false, "error": "…", "kind": "…"}` on stdout,
   plus `"recipe"` when the error suggests a fix, and a human line on stderr.
   `kind` is `usage`, `notfound`, `conflict` or `other`.
@@ -23,7 +24,8 @@ full. The other verbs document themselves: `hal help <verb>`.
 
 | Verb | Does | Details |
 |---|---|---|
-| `board` | Add a card, add or read its notes, finish it | `hal help board` |
+| `session` | List, read, prompt and wait for the live sessions | `hal help session` |
+| `board` | Add or start a card, add or read its notes, finish it | `hal help board` |
 | `open` | Act on a `hal://` link | `hal help open` |
 | `agent` | Scaffold, run and inspect persistent agents | below |
 | `resource` | Accounts, task sessions and shared resources | `hal help resource`, [resource-management.md](resource-management.md) |

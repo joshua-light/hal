@@ -57,6 +57,10 @@ fn synthesize_inactive_from_jsonl(
         current_tool: None,
         is_thinking: false,
         titling: false,
+        state_since: None,
+        last_reply: derived.last_reply.clone(),
+        recap: derived.recap.clone(),
+        dialog: None,
         context_tokens: derived.context_tokens,
         tool_uses_count,
     })

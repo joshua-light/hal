@@ -75,13 +75,19 @@ pub struct RawSession {
     #[serde(rename = "startedAt")]
     pub started_at: u64,
     /// Live status Claude Code writes to the session file: `"busy"`,
-    /// `"idle"`, or `"waiting"`. `"waiting"` means the agent is blocked on an
-    /// interactive prompt (AskUserQuestion, permission prompt, or plan
-    /// review) — and crucially, it is set the moment the prompt opens, before
-    /// the prompt's tool_use is flushed to the transcript. Absent on older
+    /// `"idle"`, `"waiting"` or `"shell"`. `"waiting"` means the agent is
+    /// blocked on an interactive prompt (AskUserQuestion, permission prompt,
+    /// or plan review) — and crucially, it is set the moment the prompt opens,
+    /// before the prompt's tool_use is flushed to the transcript. `"shell"`
+    /// means the turn is over but a command or monitor it started still runs;
+    /// a background agent keeps the status at `"busy"`. Absent on older
     /// clients that don't write it.
     #[serde(default)]
     pub status: Option<String>,
+    /// When `status` last changed (epoch ms). Entries written to the
+    /// transcript meanwhile, like a recap, leave it alone.
+    #[serde(rename = "statusUpdatedAt", default)]
+    pub status_updated_at: Option<u64>,
     /// How the process was started: `"cli"` for a terminal session,
     /// `"sdk-cli"` for `claude -p`, `"sdk-ts"` / `"sdk-py"` for the Agent
     /// SDK. Absent on older clients.
@@ -126,6 +132,10 @@ pub enum SessionState {
     /// Treated like WaitingForInput everywhere except in the UI, where it
     /// gets a distinct blue question-mark indicator.
     Question,
+    /// The turn is over, but a command or monitor it started still runs. The
+    /// session may pick up by itself when that ends, or never, if it is a dev
+    /// server: it needs nobody now, and only the reader can tell which.
+    Background,
     Idle,
     Inactive,
 }
@@ -141,7 +151,10 @@ impl SessionState {
     /// over.
     pub fn liveness_rank(&self) -> u8 {
         match self {
-            SessionState::Processing | SessionState::WaitingForInput | SessionState::Question => 0,
+            SessionState::Processing
+            | SessionState::WaitingForInput
+            | SessionState::Question
+            | SessionState::Background => 0,
             SessionState::Starting | SessionState::Idle => 1,
             SessionState::Inactive => 2,
         }
@@ -155,6 +168,7 @@ impl fmt::Display for SessionState {
             SessionState::Processing => write!(f, "processing"),
             SessionState::WaitingForInput => write!(f, "waiting for input"),
             SessionState::Question => write!(f, "question"),
+            SessionState::Background => write!(f, "background"),
             SessionState::Idle => write!(f, "idle"),
             SessionState::Inactive => write!(f, "inactive"),
         }
@@ -183,7 +197,19 @@ pub struct SessionInfo {
     pub started_at: u64,
     pub last_activity: Option<u64>,
     pub state: SessionState,
+    /// When it entered `state` (epoch ms), where the agent records that:
+    /// Claude Code does, the others don't.
+    pub state_since: Option<u64>,
     pub last_user_message: Option<String>,
+    /// How the agent's newest reply ends: its closing paragraph, which is
+    /// where a reply says what comes next or asks.
+    pub last_reply: Option<String>,
+    /// Claude Code's own recap of where the session stands. Written once a
+    /// session has been left alone for a few minutes, and gone with the next
+    /// prompt.
+    pub recap: Option<String>,
+    /// The dialog open on its screen (see [`crate::sessions::screen`]).
+    pub dialog: Option<Box<crate::sessions::screen::Dialog>>,
     /// What the session is about, shown while it has no title: the agent's
     /// first message, or the command a terminal is running.
     pub summary: Option<String>,
@@ -220,6 +246,44 @@ impl SessionInfo {
             self.state,
             SessionState::WaitingForInput | SessionState::Question
         )
+    }
+
+    /// The state and when it began. Two equal stays are the same one: a
+    /// session that worked in between comes back with a later start. The last
+    /// activity stands in where the agent keeps no start.
+    pub fn stay(&self) -> (SessionState, Option<u64>) {
+        let since = self.state_since.or(self.last_activity);
+        (self.state.clone(), since)
+    }
+
+    /// One line on what the session is doing: what it asks while it asks,
+    /// what it last said while it works, where it stands once it stopped.
+    /// `None` for a session that is dormant or has said nothing yet.
+    pub fn activity(&self) -> Option<String> {
+        let tool = || {
+            let tool = self.current_tool.as_ref()?;
+            let name = mcp_leaf(&tool.name);
+            Some(match &tool.hint {
+                Some(hint) => format!("{name}: {hint}"),
+                None => name.to_string(),
+            })
+        };
+        let said = || self.last_reply.clone();
+        let line = match self.state {
+            // A question already in the transcript is the pending tool's hint.
+            SessionState::Question => self
+                .dialog
+                .as_ref()
+                .map(|d| d.headline())
+                .or_else(|| self.current_tool.as_ref()?.hint.clone())
+                .or_else(said),
+            SessionState::Processing => said().or_else(tool),
+            SessionState::WaitingForInput | SessionState::Background => {
+                self.recap.clone().or_else(said)
+            }
+            SessionState::Starting | SessionState::Idle | SessionState::Inactive => return None,
+        };
+        line.or_else(|| self.last_user_message.clone())
     }
 
     /// The agent behind the session; `None` for a terminal.

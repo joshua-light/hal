@@ -49,11 +49,26 @@ pub fn now_unix_secs() -> i64 {
 /// as the returned `File`, so bind it to a named variable, not `_`.
 pub fn lock_exclusive(path: &Path) -> io::Result<fs::File> {
     use fs2::FileExt;
-    let lock = fs::OpenOptions::new()
+    let lock = open_lock(path)?;
+    lock.lock_exclusive()?;
+    Ok(lock)
+}
+
+/// [`lock_exclusive`] that does not wait: `None` when another holds it.
+pub fn try_lock_exclusive(path: &Path) -> io::Result<Option<fs::File>> {
+    use fs2::FileExt;
+    let lock = open_lock(path)?;
+    match lock.try_lock_exclusive() {
+        Ok(()) => Ok(Some(lock)),
+        Err(e) if e.raw_os_error() == fs2::lock_contended_error().raw_os_error() => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn open_lock(path: &Path) -> io::Result<fs::File> {
+    fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(path)?;
-    lock.lock_exclusive()?;
-    Ok(lock)
+        .open(path)
 }

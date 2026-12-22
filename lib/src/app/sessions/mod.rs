@@ -7,6 +7,7 @@
 //! - `groups`: turns a snapshot into ordered, task-clustered groups.
 //! - `spawn`: spawn watchdogs, placeholder cards, boot-time naming.
 //! - `hold`: put a session on hold, parking it in the On hold section (Space).
+//! - `questions`: which open questions are news, for desktop notifications.
 //! - `handoff`: mark a session whose last reply the next spawn opens with (`h`).
 //! - `rename`: the inline rename (`r`).
 //! - `model_picker`: model and agent choice for new sessions (`N`, `A`).
@@ -25,6 +26,7 @@ mod groups;
 mod handoff;
 mod hold;
 mod model_picker;
+mod questions;
 mod rename;
 mod respawn_picker;
 mod scan;
@@ -35,6 +37,8 @@ mod task_link_picker;
 use close::Closing;
 pub use dock::Dock;
 pub use model_picker::{AgentPickerState, ModelPickerChoice, ModelPickerState};
+pub use questions::Question;
+use questions::Questions;
 pub use rename::RenameSubmit;
 use rename::UnscannedTitles;
 pub use respawn_picker::{RespawnChoice, RespawnPickerState};
@@ -98,6 +102,7 @@ pub struct SessionsView {
     pub show_inactive: bool,
     pub acks: Acks,
     pub holds: Holds,
+    pub(crate) questions: Questions,
     pub(crate) closing: Closing,
     pub(crate) unscanned_titles: UnscannedTitles,
     /// The session marked with `h`, whose last reply the next fresh session
@@ -118,6 +123,7 @@ impl SessionsView {
             show_inactive: false,
             acks: Acks::new(),
             holds: Holds::new(),
+            questions: Questions::default(),
             closing: Closing::default(),
             unscanned_titles: UnscannedTitles::default(),
             handoff: None,

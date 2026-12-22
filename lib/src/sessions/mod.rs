@@ -13,6 +13,8 @@
 //! - [`dir_cache`] — per-directory listing cache for the orphan/inactive walks.
 //! - [`index`] — the session archive: every transcript on disk, however old.
 //! - [`count`] — sessions created today and this week.
+//! - [`screen`] — the dialog open on a session's screen.
+//! - [`news`] — which waiting sessions a reader was already told about.
 //! - [`listing`] — a session as `hal --no-tui` prints it, as text or JSON.
 //! - [`watcher`] — filesystem watcher that signals a rescan.
 
@@ -26,8 +28,10 @@ pub mod hal_code;
 pub use hal_code as harness;
 pub mod index;
 pub mod listing;
+pub mod news;
 pub mod pi;
 pub mod pi_bridge;
 pub mod scanner;
+pub mod screen;
 pub mod terminal;
 pub mod watcher;

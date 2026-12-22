@@ -60,18 +60,17 @@ pub(super) fn body_lines(
 }
 
 /// First body row: the live payload the border can't show. That is the
-/// tool a Waiting card wants approved, the question a Question card asks,
-/// or the tool a Processing card runs. The chip, border and icon already
-/// carry the state, so no state label; dormant states get no row.
+/// question a Question card asks, the tool a Processing card runs or a
+/// Waiting card wants approved, and otherwise the session's own words (see
+/// [`SessionInfo::activity`]). The chip, border and icon already carry the
+/// state, so no state label; dormant states get no row.
 fn activity_line(session: &SessionInfo, inner_w: usize) -> Option<Line<'static>> {
     // Payload is content, not state, so it reads in plain white. Attention
     // payloads stay bold so they pop on a wall of cards.
     match session.state {
         SessionState::Question => {
-            // The unresolved tool_use is AskUserQuestion; its hint is the
-            // question text — the one thing worth a row.
-            let hint = session.current_tool.as_ref()?.hint.clone()?;
-            let hint = first_line_truncated(&hint, inner_w.saturating_sub(2).max(6));
+            let asked = session.activity()?;
+            let hint = first_line_truncated(&asked, inner_w.saturating_sub(2).max(6));
             Some(Line::from(Span::styled(
                 format!("{} {hint}", state_dot()),
                 Style::default()
@@ -80,7 +79,9 @@ fn activity_line(session: &SessionInfo, inner_w: usize) -> Option<Line<'static>>
             )))
         }
         SessionState::WaitingForInput => {
-            let tool = session.current_tool.as_ref()?;
+            let Some(tool) = session.current_tool.as_ref() else {
+                return own_words(session, inner_w);
+            };
             Some(Line::from(Span::styled(
                 format_tool_label(tool, inner_w),
                 Style::default()
@@ -90,9 +91,7 @@ fn activity_line(session: &SessionInfo, inner_w: usize) -> Option<Line<'static>>
         }
         SessionState::Processing => {
             // Tool wins over thinking when both are present — a running tool
-            // is always more actionable than recent reasoning. With neither
-            // there is no payload: the spinner in the title already says
-            // "working", so a filler row would only restate it.
+            // is always more actionable than recent reasoning.
             if let Some(tool) = session.current_tool.as_ref() {
                 Some(Line::from(Span::styled(
                     format_tool_label(tool, inner_w),
@@ -104,13 +103,24 @@ fn activity_line(session: &SessionInfo, inner_w: usize) -> Option<Line<'static>>
                     Style::default().fg(planning_fg()),
                 )))
             } else {
-                None
+                own_words(session, inner_w)
             }
         }
+        SessionState::Background => own_words(session, inner_w),
         // Starting has no payload by construction: the placeholder's title
         // already says "starting …" and no transcript exists yet.
         SessionState::Starting | SessionState::Idle | SessionState::Inactive => None,
     }
+}
+
+/// What the session says about itself, when no tool says it better.
+fn own_words(session: &SessionInfo, inner_w: usize) -> Option<Line<'static>> {
+    // The last prompt is `activity`'s last resort, and has rows of its own.
+    let words = session.recap.as_ref().or(session.last_reply.as_ref())?;
+    Some(Line::from(Span::styled(
+        first_line_truncated(words, inner_w.max(6)),
+        Style::default().fg(Color::White),
+    )))
 }
 
 /// Dedicated branch row, used when the cell is tall enough: real branch

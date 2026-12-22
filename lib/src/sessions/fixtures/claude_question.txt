@@ -1,0 +1,22 @@
+
+ ▐▛███▛█   Claude Code v2.1.355
+▝▜██████▀  Haiku 5.5 · Claude Team
+ ▝▝   ▝▝   /tmp/probe
+
+  ⎿  SessionStart:startup says: ⚠️ plugin-doctor found 2 setup issues. Run /doctor:check.
+
+❯ Use the AskUserQuestion tool now to ask me: Which dot should a background session have? Options: Steady white, Blinking white.
+  Do nothing else.
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Dot style
+
+  Which dot should a background session have?
+  ❯ 1. Steady white
+       The dot for a background session stays lit without changing.
+    2. Blinking white
+       The dot for a background session blinks.
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

@@ -5,7 +5,7 @@
 //!
 //! - `error`: [`CliError`] and the JSON error contract.
 //! - `flags`: the shared `--flag` parser and the help-request scan.
-//! - `board`, `link` (`open`), `agent`, `resource`, `usage`, `wake`,
+//! - `session`, `board`, `link` (`open`), `agent`, `resource`, `usage`, `wake`,
 //!   `keys`: one file per verb.
 //! - `help`: `--help` text.
 
@@ -17,6 +17,7 @@ mod help;
 mod keys;
 mod link;
 mod resource;
+mod session;
 mod spend;
 mod usage;
 mod wake;
@@ -24,6 +25,7 @@ mod wake;
 use error::{handle, CliError};
 use flags::{args_request_help, parse_flags, require_task};
 use hal_lib::ops;
+use std::io::{IsTerminal, Read};
 
 pub fn dispatch(args: &[String]) -> Option<i32> {
     let (verb, rest) = args.split_first()?;
@@ -37,6 +39,7 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
         "open" => handle(link::open(rest)),
         "resource" => handle(resource::resource(rest)),
         "agent" => handle(agent::agent_subcommand(rest)),
+        "session" => handle(session::session_subcommand(rest)),
         "board" => handle(board::board_subcommand(rest)),
         "spend" => handle(spend::spend(rest)),
         "usage" => handle(usage::usage(rest)),
@@ -59,6 +62,22 @@ fn print_json(value: &serde_json::Value) {
         Ok(s) => println!("{}", s),
         Err(e) => eprintln!("(failed to serialise output: {})", e),
     }
+}
+
+/// `--text` when it was piped in instead. A terminal on stdin means the
+/// caller forgot it, which is a usage error rather than a hang.
+fn piped_stdin() -> Result<String, CliError> {
+    let mut stdin = std::io::stdin();
+    if stdin.is_terminal() {
+        return Err(CliError::Usage(
+            "--text is required (or pipe it on stdin)".into(),
+        ));
+    }
+    let mut text = String::new();
+    stdin
+        .read_to_string(&mut text)
+        .map_err(|e| CliError::Other(format!("read stdin: {}", e)))?;
+    Ok(text)
 }
 
 /// Map a [`PromptStatus`](ops::prompt::PromptStatus) to its JSON string,

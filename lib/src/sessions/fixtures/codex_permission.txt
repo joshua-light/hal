@@ -1,0 +1,35 @@
+
+  >_ OpenAI Codex (v0.177.3)
+     /tmp/probe
+
+  To get started, describe a task or try one of these commands:
+
+  /init - create an AGENTS.md file with instructions for Codex
+  /status - show current session configuration
+  /permissions - choose what Codex is allowed to do
+  /model - choose what model and reasoning effort to use
+  /review - review any changes and find issues
+
+
+› Run exactly this shell command with escalated permissions, nothing else: touch codex-probe-file
+
+
+• I’ll run only touch codex-probe-file with escalated permissions.
+
+    ▸ Running touch codex-probe-file
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: Allow `touch codex-probe-file` to run with escalated permissions in the current directory?
+
+  $ touch codex-probe-file
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `touch codex-probe-file` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel

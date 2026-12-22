@@ -21,6 +21,7 @@
 //! - `settings`: the spec fields the Agents tab edits in place.
 //! - `trigger`: inbox, poll and interval event sources.
 //! - `supervisor`: the per-agent tokio loops inside the TUI.
+//! - `duty`: the lock that lets one hal at a time supervise.
 //! - `tick`: one tick end to end, folded into `state.json`, plus budget gates.
 //! - `runner`: spawns `claude -p` for a tick and parses its stream-json.
 //! - `tools`: turns the spec's tool list into CLI allow/deny rules.
@@ -29,6 +30,7 @@
 //! - `snapshot`: what the Agents tab renders.
 //! - `scaffold`: creates a new agent directory.
 
+pub mod duty;
 mod journal;
 pub mod runner;
 mod scaffold;

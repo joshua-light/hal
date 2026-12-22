@@ -19,6 +19,7 @@ fn help_text(topic: Option<&str>) -> Option<&'static str> {
         None => GENERAL_HELP,
         Some("open") => OPEN_HELP,
         Some("agent") => AGENT_HELP,
+        Some("session") => SESSION_HELP,
         Some("board") => BOARD_HELP,
         Some("resource") => RESOURCE_HELP,
         Some("spend") => SPEND_HELP,
@@ -38,6 +39,9 @@ Usage:
   hal help [topic]            Show CLI help
   hal keys [ide|vim]          List every key and the name to rebind it by
 
+Live sessions:
+  session           List, read, prompt and wait for the running sessions
+
 Desktop-facing topics:
   open              Act on a hal:// deep link (a PR review or fix, a board task)
 
@@ -46,7 +50,7 @@ Persistent agents (Agents tab):
   wake              Say a named thing happened, so agents watching it poll now
 
 Tasks board:
-  board             Add a card to the personal Tasks board
+  board             Add, start, note and finish cards on the personal Tasks board
 
 Accounts and task sessions:
   resource          Account capacity and the managed session working each task
@@ -56,6 +60,56 @@ Accounts and task sessions:
 Examples:
   hal board add --text "Fix the flaky test" --priority p1
   hal open "hal://task?id=tk-123&dir=$PWD"
+  hal session wait "Fix the flaky test" --until question,waiting
+"#;
+
+const SESSION_HELP: &str = r#"hal session
+
+The live agent sessions, for a script or for an agent that looks after
+others. SESSION is a session id (or its first 4+ characters), a tmux name or
+a title.
+
+Usage:
+  hal session list
+      Every session with a process. Emits {"ok":true,"sessions":[…]}, each
+      with its state, state_since (epoch ms), title, tmux, cwd, held (the
+      user parked it), and what it is doing:
+        dialog      what it asks: {title, body, question, choices}, read off
+                    its screen
+        recap       Claude Code's summary of where it stands and what is next,
+                    written once it was left alone for a few minutes
+        last_reply  the closing paragraph of its newest reply
+  hal session read SESSION [--lines N] [--json]
+      Its screen as plain text, 60 rows with the scrollback, under a line on
+      what it is doing. --json adds the same fields as list.
+  hal session send SESSION [--text TEXT]
+      Type a prompt (or stdin) into it and submit. Refused (exit 1, kind
+      "conflict") while it asks something, since the keys would answer the
+      question, and when its input row is not empty. Emits "prompt":
+      "started", "queued" (it is in a turn, and takes it up after), or
+      "unanswered" (submitted, but no turn began within 10 s, as with most
+      slash commands).
+  hal session wait [SESSION...] [--until STATE,…] [--as READER] [--wait-secs N]
+      Block until a session is in one of the states, and emit those that are:
+      {"ok":true,"timed_out":false,"sessions":[…]}. Default: every live
+      session not on hold, until question,waiting, with no time limit.
+      --as names a reader who is told about each stop once: what stopped
+      while the reader was busy is reported at the next wait, and what it was
+      told about already is not. Without it, a session already in the state
+      ends the wait at once.
+      A session named here that ends fails the wait (kind "notfound").
+
+States:
+  processing   in a turn, or a background agent of it still runs
+  background   the turn is over, but a command or monitor it started runs: it
+               may go on by itself, or never, if that is a dev server
+  waiting      done or stopped, and waiting for a prompt
+  question     a dialog is open: a question, a permission, a plan to approve
+  idle         nothing happened in it yet
+(`list` spells waiting "waiting for input".)
+
+A session that hangs in a turn changes no state. A caller that depends on it
+should still look now and then: `hal session list` has state_since.
 "#;
 
 const KEYS_HELP: &str = r#"hal keys [ide|vim]
@@ -276,6 +330,11 @@ Usage:
   hal board show --task ID [--json]
       The card as its agent was briefed: name, description, the path of
       task.md (the description, editable in place) and every attachment.
+  hal board start --task ID [--kind WORD]
+      Put the card in progress, the way Space does, and wake every agent that
+      watches the board. hal starts no session itself: the agent that routes
+      cards does, by the card's kind, which --kind sets. A card in Review or
+      Done is refused. Emits {"ok":true,"status":"running","kind":…}.
   hal board note --task ID [--text TEXT]
       Append a note to the card: --text, or stdin when there is none (a
       heredoc for a long brief). The same `note` attachment the `p` key

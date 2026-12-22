@@ -397,6 +397,11 @@ fn capture_pane_styled(session: &str) -> String {
     capture(session, &["-e"])
 }
 
+/// [`capture_pane`] with `history` rows above the visible ones.
+pub fn capture_history(session: &str, history: usize) -> String {
+    capture(session, &["-S", &format!("-{history}")])
+}
+
 fn capture(session: &str, flags: &[&str]) -> String {
     let Ok(out) = Command::new(MUX_BIN)
         .args(["capture-pane", "-t", session, "-p"])
@@ -423,8 +428,8 @@ pub fn has_session(session: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// True when `session`'s pane shows claude's input prompt — meaning claude
-/// is fully booted and ready to accept paste / Enter. Distinguishes a
+/// True when `session`'s pane shows the agent's empty input row — claude's
+/// `❯`, or codex's `›` — meaning claude is fully booted and ready to accept paste / Enter. Distinguishes a
 /// "freshly spawned, JSONL not yet written" session (which the scanner
 /// reports as Idle the instant it appears) from one that's actually ready
 /// to receive input. Without this gate, `send_prompt` races the cold-start
@@ -451,7 +456,7 @@ fn pane_content_shows_empty_input(pane: &str) -> bool {
             .map(|(c, _)| c);
         // Anything typed after the glyph is the user's — not what we want
         // to declare "ready" for paste.
-        typed.next() == Some('❯') && typed.next().is_none()
+        matches!(typed.next(), Some('❯' | '›')) && typed.next().is_none()
     })
 }
 

@@ -71,6 +71,10 @@ fn terminal(line: &str, titles: &HashMap<String, String>) -> Option<SessionInfo>
         tmux_session: Some(name.to_string()),
         current_tool: None,
         is_thinking: false,
+        state_since: None,
+        last_reply: None,
+        recap: None,
+        dialog: None,
         context_tokens: None,
         tool_uses_count: 0,
     })

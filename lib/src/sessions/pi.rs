@@ -81,6 +81,10 @@ fn build_session_info(
         tmux_session,
         current_tool: conversation::pi::extract_current_tool(&tail),
         is_thinking: conversation::pi::is_currently_thinking(&tail),
+        state_since: None,
+        last_reply: conversation::closing_words(AgentKind::Pi, &tail),
+        recap: None,
+        dialog: None,
         context_tokens: conversation::pi::extract_context_tokens(&tail),
         tool_uses_count,
     })
@@ -125,6 +129,10 @@ fn session_from_heartbeat(
         tmux_session: Some(hb.tmux.clone()),
         current_tool: None,
         is_thinking: false,
+        state_since: None,
+        last_reply: None,
+        recap: None,
+        dialog: None,
         context_tokens: None,
         tool_uses_count: 0,
     })

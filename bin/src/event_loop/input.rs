@@ -142,11 +142,11 @@ pub(super) async fn drain_input(
                     // frame is cheap insurance.
                     log::debug!("event: FocusGained — full redraw");
                     r.full_redraw = true;
+                    app.window_focused = true;
                 }
-                other => {
-                    // FocusLost: nothing to do beyond the repaint, but
-                    // keep it visible in the trace.
-                    log::debug!("event: {:?}", other);
+                Event::FocusLost => {
+                    log::debug!("event: FocusLost");
+                    app.window_focused = false;
                 }
             }
             if app.should_quit || !event::poll(Duration::ZERO)? {

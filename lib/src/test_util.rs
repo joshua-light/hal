@@ -84,6 +84,10 @@ pub fn session_info() -> crate::models::SessionInfo {
         tmux_session: None,
         current_tool: None,
         is_thinking: false,
+        state_since: None,
+        last_reply: None,
+        recap: None,
+        dialog: None,
         context_tokens: None,
         tool_uses_count: 0,
     }

@@ -166,6 +166,7 @@ pub(super) fn state_glyph(
     let (glyph, color) = match sessions_by_tmux.get(tmux) {
         Some(s) => match s.state {
             SessionState::Processing => ("⟳", Color::LightYellow),
+            SessionState::Background => ("⟳", Color::White),
             SessionState::WaitingForInput | SessionState::Question => ("󰂞", Color::Yellow),
             // An idle planning agent has a plan waiting for a verdict;
             // keyed off the card's own status so it still reads that way
