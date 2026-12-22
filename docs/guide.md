@@ -406,9 +406,10 @@ go. A session whose server is gone was lost, and hal resumes it in the same
 folder on the same agent. A session that was in the middle of a turn is
 also told to continue. One whose turn was over while a command or monitor
 still ran (the steady white dot) is told that these stopped, and to start
-again what it still needs; on hold, it is left alone. hal-code, which takes
-no opening prompt, is only resumed. A terminal comes back as a new shell in the same folder. An agent
-with no transcript yet has nothing to resume and stays closed.
+again what it still needs; on hold, it is resumed without that message.
+hal-code, which takes no opening prompt, is only resumed. A terminal comes
+back as a new shell in the same folder. An agent with no transcript yet has
+nothing to resume and stays closed.
 
 For that rule to hold, hal sets the tmux server option `exit-empty off`:
 the server keeps running when its last session ends. hal restarts lost

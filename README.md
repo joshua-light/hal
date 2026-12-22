@@ -25,8 +25,10 @@ function) to `hal-new` yourself: until you do, new sessions exit at once.
   live beside it. A dot shows each session's state: blinking white while it
   works, steady white when its turn is over but a command it started still
   runs, green when it is done and waits for you, blue when it asks a
-  question, gray when it idles or is on hold. Spawn, attach, resume, rename,
-  link to a task, or continue on another account.
+  question, gray when it idles or is on hold. A desktop
+  notification says when one asks while you are elsewhere. Spawn, attach,
+  resume, rename, link to a task, or continue on another account.
+  [More](docs/guide.md#what-a-session-is-doing).
 - **[Notes](docs/guide.md#notes)**: a personal tree of Markdown pages with
   searchable icons, links and backlinks. Write in place with Vim motions or
   open a page in `$EDITOR`. Optionally [sync through a private Git repo](docs/guide.md#git-sync).
@@ -46,8 +48,10 @@ function) to `hal-new` yourself: until you do, new sessions exit at once.
 - **Metrics**: tokens, cost, interrupted tools and context growth across
   every transcript on disk.
 
-hal also has JSON CLI verbs (`board`, `open`, `agent`, `build`, `resource`,
-`usage`, `wake`) for scripts and agents. Run `hal help`.
+hal also has JSON CLI verbs (`session`, `board`, `open`, `agent`, `build`,
+`resource`, `usage`, `wake`) for scripts and agents: one agent can list the
+other sessions, read their screens, prompt them and wait for the next one that
+stops. Run `hal help`.
 
 ## Requirements
 
