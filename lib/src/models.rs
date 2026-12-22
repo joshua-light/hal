@@ -296,17 +296,18 @@ impl SessionInfo {
 
     /// True when the session has sat quiet past the prompt-cache TTL. Never
     /// true while Processing or Starting — those are touching the cache
-    /// right now, whatever the transcript's last timestamp says — nor for a
-    /// terminal, which has no cache. Sessions with no transcript yet fall
-    /// back to their start time; treating a missing timestamp as cold would
-    /// frost every fresh spawn.
+    /// right now, whatever the transcript's last timestamp says — nor in
+    /// Background, where a restart is not free: it stops the command the
+    /// session waits for. A terminal has no cache. Sessions with no transcript
+    /// yet fall back to their start time; treating a missing timestamp as cold
+    /// would frost every fresh spawn.
     pub fn cache_cold(&self, now: u64) -> bool {
         if self.kind == SessionKind::Terminal {
             return false;
         }
         if matches!(
             self.state,
-            SessionState::Processing | SessionState::Starting
+            SessionState::Processing | SessionState::Starting | SessionState::Background
         ) {
             return false;
         }
@@ -458,6 +459,8 @@ mod tests {
         // Processing/Starting are touching the cache right now.
         assert!(!session(SessionState::Processing, 0, Some(NOW - 2 * ttl)).cache_cold(NOW));
         assert!(!session(SessionState::Starting, 0, Some(NOW - 2 * ttl)).cache_cold(NOW));
+        // The mark says a restart is free; here it would stop a command.
+        assert!(!session(SessionState::Background, 0, Some(NOW - 2 * ttl)).cache_cold(NOW));
         // No transcript yet — age from the start time, not "cold by default".
         assert!(session(SessionState::Idle, NOW - 2 * ttl, None).cache_cold(NOW));
         assert!(!session(SessionState::Idle, NOW - ttl / 2, None).cache_cold(NOW));

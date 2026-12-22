@@ -466,6 +466,25 @@ mod tests {
         assert!(!text.contains("working"), "{text}");
     }
 
+    #[test]
+    fn a_background_agent_is_neither_working_nor_a_question() {
+        let mut t = card(TaskPriority::P3);
+        t.status = TaskStatus::Running;
+        t.tmux = Some("mux-1".into());
+        let glyph = |state| {
+            let session = SessionInfo {
+                state,
+                ..idle_session("mux-1")
+            };
+            state_glyph(&t, t.status, &[("mux-1", &session)].into())
+        };
+
+        let background = glyph(SessionState::Background);
+        assert_ne!(background, glyph(SessionState::Processing));
+        assert_ne!(background, glyph(SessionState::WaitingForInput));
+        assert_ne!(background, glyph(SessionState::Idle));
+    }
+
     /// The reading the Review column exists for: a session that opened a PR
     /// and went back to its prompt looks exactly like one holding a question
     /// for you, so the card's own `PR:` note — not the pane — has the say.

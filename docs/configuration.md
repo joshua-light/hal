@@ -186,7 +186,7 @@ Sessions with no live process.
 | `border` | `"rounded"` | Card, column and popup frames: `rounded`, `plain`, `thick` or `double`. A card that needs you draws thick, or double when every border is thick. |
 | `spinner` | `"braille"` | Work-in-flight glyph: `braille`, `dots`, `line`, `arc` or `static`. |
 | `state_dot` | `"circle"` | Session and agent state glyph: `circle`, `diamond`, `square` or `ring`. |
-| `blink` | `true` | A working session's dot blinks. Off, it stays the working colour. |
+| `blink` | `true` | A working session's dot blinks. Off, it stays the working colour, and looks like one whose turn is over while a command still runs. |
 
 ### `[theme.colors]`
 

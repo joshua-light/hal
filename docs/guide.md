@@ -379,6 +379,10 @@ the next one that stops instead of reading every screen on a timer:
 hal session wait --as lead --until question,waiting
 ```
 
+That wait passes over a session with a steady white dot, so one that is done
+but left a dev server running is never reported. Add `background` to `--until`
+to hear of those too, or look at `hal session list` now and then.
+
 ## Handing off to a fresh session
 
 `h` on the Sessions tab marks a session (light-blue border or gutter) and

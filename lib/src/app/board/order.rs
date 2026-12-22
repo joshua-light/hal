@@ -230,6 +230,26 @@ mod tests {
     }
 
     #[test]
+    fn a_background_agent_does_not_float() {
+        with_temp_home(|| {
+            let mut app = App::new();
+            let mut assigned = |name: &str, tmux: &str| {
+                let id = app.tasks.board.add(name).unwrap().unwrap();
+                app.tasks.board.assign(&id, "/tmp", "claude", tmux).unwrap();
+                id
+            };
+            let background = assigned("a", "mux-a");
+            let waiting = assigned("b", "mux-b");
+            app.sessions.last_sessions = vec![
+                fake_session("mux-a", SessionState::Background),
+                fake_session("mux-b", SessionState::WaitingForInput),
+            ];
+            app.refresh_in_progress_order();
+            assert_eq!(column_order(&app), vec![waiting, background]);
+        });
+    }
+
+    #[test]
     fn scan_state_flips_do_not_reorder_under_the_cursor() {
         with_temp_home(|| {
             let mut app = App::new();

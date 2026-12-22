@@ -98,6 +98,9 @@ Usage:
       told about already is not. Without it, a session already in the state
       ends the wait at once.
       A session named here that ends fails the wait (kind "notfound").
+      The default passes over background: a session that is done but left a
+      dev server running never ends the wait. Add background to --until to
+      hear of those too, and of every stop that only waits for a monitor.
 
 States:
   processing   in a turn, or a background agent of it still runs

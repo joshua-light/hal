@@ -657,6 +657,21 @@ mod format_tests {
 mod tests {
     use super::*;
 
+    // Lit like work, still like a stop: only the blink tells a session whose
+    // command runs from one that works, and only the colour from one that waits.
+    #[test]
+    fn a_background_dot_is_the_working_colour_and_never_blinks() {
+        let at = |state, now| Dot::of(&state).color(now);
+        for now in [0, 500] {
+            assert_eq!(at(SessionState::Background, now), theme().working);
+        }
+        assert_ne!(
+            at(SessionState::Processing, 0),
+            at(SessionState::Processing, 500)
+        );
+        assert_ne!(theme().working, theme().waiting);
+    }
+
     #[test]
     fn a_long_draft_scrolls_to_keep_the_cursor_in_sight() {
         assert_eq!(draft_text("abc", 5), "abc▎");

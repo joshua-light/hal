@@ -78,6 +78,17 @@ mod tests {
     }
 
     #[test]
+    fn a_background_session_asks_for_no_attention() {
+        crate::test_util::with_temp_home(|| {
+            let (app, _runtime) = app_with(vec![
+                session("a-1", SessionState::Background, None),
+                session("a-2", SessionState::WaitingForInput, None),
+            ]);
+            assert_eq!(app.sessions.attention_count(), 1);
+        });
+    }
+
+    #[test]
     fn space_again_releases_the_session() {
         crate::test_util::with_temp_home(|| {
             let (mut app, _runtime) = app_with(vec![session("a-1", SessionState::Idle, None)]);

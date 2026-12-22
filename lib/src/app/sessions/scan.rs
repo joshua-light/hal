@@ -256,6 +256,28 @@ mod tests {
         );
     }
 
+    // An ack covers one stop. The monitor that ends it writes to the
+    // transcript, and the session shows its state again.
+    #[test]
+    fn an_acked_background_session_returns_when_its_command_reports() {
+        crate::test_util::with_temp_home(|| {
+            let mut app = App::new();
+            let at = |state, last_activity| SessionInfo {
+                last_activity: Some(last_activity),
+                ..fake_session("a", state)
+            };
+            let state = |app: &App| app.sessions.last_sessions[0].state.clone();
+
+            app.update_sessions(vec![at(SessionState::Background, 10)]);
+            assert!(app.ack_selected());
+            app.update_sessions(vec![at(SessionState::Background, 10)]);
+            assert_eq!(state(&app), SessionState::Idle);
+
+            app.update_sessions(vec![at(SessionState::WaitingForInput, 20)]);
+            assert_eq!(state(&app), SessionState::WaitingForInput);
+        });
+    }
+
     // auto-merge plants its worktrees under its own `work/`, and the broker
     // session it starts there is a card's, not a tick's: it stays on the
     // grid, and the card reads it as live instead of gone.

@@ -540,6 +540,7 @@ fn cell(text: &str, w: usize) -> String {
 #[cfg(all(test, unix))]
 mod tests {
     use crate::app::App;
+    use crate::models::{SessionInfo, SessionState};
     use crate::test_util::with_temp_home;
     use crate::ui::common::buffer_to_string;
     use ratatui::backend::TestBackend;
@@ -551,6 +552,28 @@ mod tests {
             .draw(|f| super::render_task_page(f, f.area(), app))
             .expect("render");
         buffer_to_string(terminal.backend().buffer())
+    }
+
+    #[test]
+    fn the_page_says_that_a_command_still_runs() {
+        with_temp_home(|| {
+            let mut app = App::new();
+            let id = app.tasks.board.add("watch the build").unwrap().unwrap();
+            app.tasks
+                .board
+                .assign(&id, "/tmp", "claude", "mux-1")
+                .unwrap();
+            app.sessions.last_sessions = vec![SessionInfo {
+                state: SessionState::Background,
+                tmux_session: Some("mux-1".into()),
+                ..crate::test_util::session_info()
+            }];
+            app.focus_task(&id);
+
+            let out = render(&mut app);
+            assert!(out.contains("running in the background"), "{out}");
+            assert!(!out.contains("needs input"), "{out}");
+        });
     }
 
     #[test]
