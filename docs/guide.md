@@ -354,8 +354,8 @@ source's last listing and shows the error's last line under the list.
 
 ## What a session is doing
 
-In the split layout a second row under each session's name says what goes on
-in it (`[ui].session_activity`):
+With `[ui].session_activity` on, a second row under each session's name in the
+split layout says what goes on in it. The same text is in `hal session list`:
 
 - While it works: how its newest reply ends.
 - While it asks: the question, or what a permission is for. hal reads it off

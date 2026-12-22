@@ -214,7 +214,8 @@ pub struct UiConfig {
     pub dim_unfocused: bool,
     /// Under each session that is not dormant, a second row in the split
     /// layout's sidebar with what it is doing (see
-    /// [`SessionInfo::activity`](crate::models::SessionInfo::activity)).
+    /// [`SessionInfo::activity`](crate::models::SessionInfo::activity)). Off
+    /// by default: it makes some sessions two rows tall and others one.
     pub session_activity: bool,
     /// Post a desktop notification when a session starts to ask something
     /// while the hub's window is not in front.
@@ -275,7 +276,7 @@ impl Default for UiConfig {
             _show_projects_tab: None,
             show_planning_column: false,
             dim_unfocused: false,
-            session_activity: true,
+            session_activity: false,
             notify_questions: true,
             sessions_layout: StartLayout::default(),
             keys: Scheme::default(),

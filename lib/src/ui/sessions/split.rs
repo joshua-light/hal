@@ -4,9 +4,8 @@
 //! The sidebar reads like an explorer tree. Each project opens with its
 //! name and a horizontal rule to the edge, and its sessions follow beneath
 //! it, terminals set off by a gap. A session row is only the dot and the
-//! title, and under it, dim, what the session is doing
-//! (`[ui].session_activity`): the dock shows one session, the sidebar has to
-//! say what the others are up to.
+//! title, one row each; `[ui].session_activity` adds a second, dim one with
+//! what the session is doing.
 
 use super::{
     dot_color, hold_header_above, keep_in_view, render_hold_header, render_no_sessions, row_title,
@@ -29,7 +28,8 @@ use tui_term::widget::{Cursor, PseudoTerminal};
 pub(super) fn render_split(frame: &mut Frame, area: Rect, app: &mut App) {
     let split = Split::of(area, app.view == View::Dock);
     app.render.split.page = split.page;
-    render_sidebar(frame, split, app);
+    let activity_on = crate::config::get().ui.session_activity;
+    render_sidebar(frame, split, app, activity_on);
     if !split.page.is_empty() {
         render_dock(frame, split, app);
     }
@@ -59,9 +59,8 @@ enum Row<'a> {
 /// Every row of the sidebar, in order. Terminals already trail their
 /// project (see `App::rebuild_groups`), so one pass that leaves a gap above
 /// the first terminal builds the tree.
-fn rows(app: &App) -> Vec<Row<'_>> {
+fn rows(app: &App, activity_on: bool) -> Vec<Row<'_>> {
     let groups = &app.sessions.groups;
-    let activity_on = crate::config::get().ui.session_activity;
     let mut rows = Vec::new();
     for (gi, group) in groups.iter().enumerate() {
         if hold_header_above(groups, gi) > 0 {
@@ -95,7 +94,7 @@ fn rows(app: &App) -> Vec<Row<'_>> {
     rows
 }
 
-fn render_sidebar(frame: &mut Frame, split: Split, app: &mut App) {
+fn render_sidebar(frame: &mut Frame, split: Split, app: &mut App, activity_on: bool) {
     let area = split.sidebar;
     app.render.split.sidebar = area;
     app.render.split.rows.clear();
@@ -105,7 +104,7 @@ fn render_sidebar(frame: &mut Frame, split: Split, app: &mut App) {
     }
 
     let mut scroll = app.render.grid_scroll;
-    let rows = rows(app);
+    let rows = rows(app, activity_on);
     let (sel_group, sel_in_group) = (app.sessions.sel_group, app.sessions.sel_in_group);
     let selected = rows.iter().position(|r| {
         matches!(r, Row::Session { group, index, .. } if (*group, *index) == (sel_group, sel_in_group))
@@ -445,9 +444,9 @@ mod tests {
         });
     }
 
-    // Both rows answer to the mouse and take the cursor's background.
+    // Off by default. Turned on, both rows answer to the mouse.
     #[test]
-    fn a_session_says_what_it_is_doing_under_its_title() {
+    fn a_session_says_what_it_is_doing_when_asked_to() {
         crate::test_util::with_temp_home(|| {
             let mut app = app_with(SessionInfo {
                 session_id: "a-1".into(),
@@ -458,14 +457,26 @@ mod tests {
                 ..crate::test_util::session_info()
             });
             let rows = render(&mut app, 120, 6);
+            assert!(!rows.iter().any(|r| r.contains("The build")), "{rows:#?}");
 
+            let sidebar = |app: &mut App| -> Vec<String> {
+                let mut terminal = Terminal::new(TestBackend::new(120, 6)).expect("terminal");
+                terminal
+                    .draw(|f| render_sidebar(f, Split::of(f.area(), false), app, true))
+                    .expect("render");
+                let buf = terminal.backend().buffer();
+                (0..6)
+                    .map(|y| (0..32).map(|x| buf[(x, y)].symbol()).collect())
+                    .collect()
+            };
+            let rows = sidebar(&mut app);
             assert!(rows[1].contains("● Fix auth"), "{rows:#?}");
             assert!(rows[2].starts_with("   The build runs;"), "{rows:#?}");
             assert_eq!(app.render.split.rows[1], Some((0, 0)));
             assert_eq!(app.render.split.rows[2], Some((0, 0)));
 
             app.sessions.groups[0].sessions[0].state = SessionState::Idle;
-            let rows = render(&mut app, 120, 6);
+            let rows = sidebar(&mut app);
             assert!(!rows.iter().any(|r| r.contains("The build")), "{rows:#?}");
         });
     }

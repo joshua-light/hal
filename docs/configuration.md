@@ -174,7 +174,7 @@ Sessions with no live process.
 | `show_planning_column` | `false` | Show the Planning column on the Tasks board. Hidden, its cards show under In Progress. |
 | `keys` | `"ide"` | The key scheme: `"ide"` (arrows, `Ctrl+N`, `F2`, `Del`) or `"vim"` (`hjkl` and single letters). See [keybindings.md](keybindings.md). |
 | `dim_unfocused` | `false` | Dim the side without the keyboard on the list-and-page tabs (Sessions' split layout, Builds, Agents). Off, the page's white frame or the list's brighter cursor row marks where typing goes. |
-| `session_activity` | `true` | In the split layout, a second row under each session that works, asks or waits: what it asks, what it last said, or where it stands. |
+| `session_activity` | `false` | In the split layout, add a second row under each session that works, asks or waits: what it asks, what it last said, or where it stands. |
 | `notify_questions` | `true` | Post a desktop notification when a session starts to ask something while hal's window is not in front. A session on hold stays silent. |
 | `sessions_layout` | `"split"` | The Sessions layout hal opens on: `split`, `list` or `grid`. `v` still cycles it. |
 
