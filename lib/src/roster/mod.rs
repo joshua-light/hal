@@ -19,9 +19,10 @@ mod census;
 mod tenant;
 
 pub use census::{Census, Server};
-pub use tenant::{Tenant, CONTINUE};
+pub use tenant::{Interrupted, Tenant, COMMANDS_STOPPED, CONTINUE};
 
 use crate::agent_runtime::AgentRuntime;
+use crate::holds::Holds;
 use crate::models::SessionInfo;
 use crate::persist;
 use crate::platform::{mux, paths};
@@ -96,6 +97,9 @@ pub fn round(
             roster.observe(census, sessions);
         }
     }
+    // Every round, not only when a session is lost: by then its hold may be
+    // gone, dropped with a session the scan no longer lists.
+    roster.respect(&Holds::load());
 
     let lost = roster.take_lost(census.map(|c| c.server));
     let revivals: Vec<Revival> = lost
@@ -164,6 +168,12 @@ impl Roster {
                 server: census.server,
                 attempts: 0,
             });
+        }
+    }
+
+    fn respect(&mut self, holds: &Holds) {
+        for entry in &mut self.entries {
+            entry.tenant.respect(holds);
         }
     }
 
@@ -360,6 +370,80 @@ mod tests {
         assert_eq!(spawns[1].initial_prompt, None);
     }
 
+    /// The opening prompt each session lost from `roster` starts with.
+    fn openings(roster: &mut Roster) -> Vec<Option<String>> {
+        let runtime = RecordingRuntime::default();
+        for entry in roster.take_lost(None) {
+            entry.tenant.start(&entry.cwd, &runtime).unwrap();
+        }
+        let spawns = runtime.spawns.lock().unwrap();
+        spawns.iter().map(|s| s.initial_prompt.clone()).collect()
+    }
+
+    // Only its own commands are gone. A session that waits for the user, or
+    // asks something, lost nothing it has to know about.
+    #[test]
+    fn a_background_session_is_told_that_its_commands_stopped() {
+        let states = [
+            SessionState::Background,
+            SessionState::WaitingForInput,
+            SessionState::Question,
+            SessionState::Idle,
+        ];
+        let names = ["hal-1", "hal-2", "hal-3", "hal-4"];
+        let sessions: Vec<SessionInfo> = std::iter::zip(names, states)
+            .map(|(name, state)| hosted(name, state))
+            .collect();
+        let mut roster = Roster::default();
+        roster.observe(&census(7, &names), &sessions);
+
+        assert_eq!(
+            openings(&mut roster),
+            [Some(COMMANDS_STOPPED.to_string()), None, None, None]
+        );
+    }
+
+    #[test]
+    fn a_held_background_session_starts_again_in_silence() {
+        let mut roster = Roster::default();
+        let mut holds = Holds::new();
+        holds.toggle("sid-hal-1");
+        roster.observe(
+            &census(7, &["hal-1", "hal-2"]),
+            &[
+                hosted("hal-1", SessionState::Background),
+                hosted("hal-2", SessionState::Background),
+            ],
+        );
+        roster.respect(&holds);
+
+        // The hold is gone by the time the session starts again.
+        roster.respect(&Holds::new());
+
+        assert_eq!(
+            openings(&mut roster),
+            [None, Some(COMMANDS_STOPPED.to_string())]
+        );
+    }
+
+    // Lost again before the scanner saw it run, it has nothing new to hear.
+    #[test]
+    fn a_restart_is_told_once() {
+        let mut roster = Roster::default();
+        roster.observe(
+            &census(7, &["hal-1"]),
+            &[hosted("hal-1", SessionState::Background)],
+        );
+        let entry = roster.take_lost(None).remove(0);
+        let revival = Revival {
+            entry,
+            outcome: Ok("hal-new".into()),
+        };
+        roster.readmit(&[revival], Some(census(8, &[]).server));
+
+        assert_eq!(openings(&mut roster), [None]);
+    }
+
     // hal-code's only prompt flag runs one turn and exits.
     #[test]
     fn hal_code_resumes_without_a_prompt() {
@@ -420,7 +504,13 @@ mod tests {
             ..
         } = &roster.entries[0];
         assert_eq!((tmux.as_str(), *server), ("hal-new", host));
-        assert!(matches!(tenant, Tenant::Agent { working: false, .. }));
+        assert!(matches!(
+            tenant,
+            Tenant::Agent {
+                interrupted: None,
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -453,11 +543,23 @@ mod tests {
             agent: "claude".into(),
             provider: AgentKind::Claude,
             resume: spawn::SessionTarget::Resume("s".into()),
-            working: false,
+            interrupted: None,
             claude_home: Some("/elsewhere/.claude".into()),
         };
 
         assert!(!tenant.belongs_here());
+    }
+
+    // An older hal kept `working` instead. Its sessions still start again.
+    #[test]
+    fn a_roster_from_an_older_hal_keeps_its_sessions() {
+        let old = r#"{"entries":[{"tmux":"hal-1","cwd":"/w","server":{"pid":7,"started":1},
+            "tenant":{"kind":"agent","agent":"codex","provider":"codex",
+            "resume":{"resume":"s"},"working":true,"claude_home":null}}]}"#;
+
+        let roster: Roster = serde_json::from_str(old).unwrap();
+
+        assert_eq!(tmux_names(&roster), ["hal-1"]);
     }
 
     #[test]
