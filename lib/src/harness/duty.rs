@@ -36,8 +36,14 @@ mod tests {
             assert!(duty.is_some());
             assert!(Duty::take().unwrap().is_none(), "another has it");
 
+            // A process another test starts holds a copy of the lock until it
+            // execs, so the first look may still find it taken.
             drop(duty);
-            assert!(Duty::take().unwrap().is_some());
+            let freed = (0..500).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                Duty::take().unwrap().is_some()
+            });
+            assert!(freed, "free once dropped");
         });
     }
 }

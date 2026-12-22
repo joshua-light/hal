@@ -33,9 +33,18 @@ impl Pair {
         Library::load(self.home(user).join("notes")).unwrap()
     }
     fn sync(&self, user: &str) -> Report {
-        let mut report = Report::default();
-        cycle(&self.home(user), &self.config, &mut report).unwrap();
-        report
+        self.try_sync(user).unwrap()
+    }
+    /// Again while deferred, as the scheduler does: a process another test
+    /// starts holds a copy of the lock until it execs.
+    fn try_sync(&self, user: &str) -> io::Result<Report> {
+        loop {
+            let mut report = Report::default();
+            cycle(&self.home(user), &self.config, &mut report)?;
+            if !report.deferred {
+                return Ok(report);
+            }
+        }
     }
     fn git(&self, args: &[&str]) -> String {
         let out = Command::new("git")
@@ -112,7 +121,7 @@ fn offline_changes_retry_and_delete_vs_edit_keeps_a_visible_copy() {
     let gone = p.home("gone");
     fs::rename(&p.config.repo, &gone).unwrap();
     p.library("b").write(0, "offline").unwrap();
-    assert!(cycle(&p.home("b"), &p.config, &mut Report::default()).is_err());
+    assert!(p.try_sync("b").is_err());
     fs::rename(gone, &p.config.repo).unwrap();
     p.library("a").trash(0, persist::now_unix_secs()).unwrap();
     p.sync("a");
@@ -212,7 +221,7 @@ fn existing_repository_files_survive_and_rewinds_are_rejected() {
     p.sync("a");
     assert_eq!(p.git(&["show", "custom/notes:README"]), "keep me");
     p.git(&["update-ref", "refs/heads/custom/notes", first.trim()]);
-    assert!(cycle(&p.home("a"), &p.config, &mut Report::default()).is_err());
+    assert!(p.try_sync("a").is_err());
     assert_eq!(p.library("a").bodies, ["data"]);
     assert_eq!(p.git(&["rev-parse", "custom/notes"]), first);
 }
@@ -229,7 +238,7 @@ fn symlinks_are_not_uploaded() {
     let other = p.home("private");
     fs::write(&other, "secret").unwrap();
     std::os::unix::fs::symlink(other, path).unwrap();
-    assert!(cycle(&p.home("a"), &p.config, &mut Report::default()).is_err());
+    assert!(p.try_sync("a").is_err());
     assert!(p.git(&["for-each-ref"]).is_empty());
 }
 
