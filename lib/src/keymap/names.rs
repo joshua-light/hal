@@ -206,10 +206,10 @@ impl Action for NotesKey {
 impl Action for ResourcesKey {
     fn name(self) -> &'static str {
         match self {
-            ResourcesKey::Left => "left",
-            ResourcesKey::Right => "right",
             ResourcesKey::Up => "up",
             ResourcesKey::Down => "down",
+            ResourcesKey::PageUp => "page_up",
+            ResourcesKey::PageDown => "page_down",
             ResourcesKey::Window => "window",
             ResourcesKey::Refresh => "refresh",
         }

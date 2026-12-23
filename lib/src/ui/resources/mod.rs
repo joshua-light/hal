@@ -1,138 +1,88 @@
 //! Resources tab: what the broker lends out, who has it, and how well it
-//! is used.
+//! is used. Laid out as Inbox is: the resources down the side, the selected
+//! one's page beside them.
 //!
-//! - an overview band: counts, the busiest resource, and the window chips
-//! - `card`: one card per resource, its border coloured by state
-//! - `detail`: the selected resource's chart, holders and advice
-//! - an accounts band: each subscription account's quota
+//! - `list`: the resources under their groups, and each account's quota
+//! - `page`: the selected resource's state, numbers, advice, chart and
+//!   holders, over the window its frame picks
 
 use crate::app::App;
-use crate::resource_stats::{duration, Report, ResourceReport, State, Window};
-use crate::ui::palette::{accent_fg, separator_fg, theme};
+use crate::resource_stats::{ResourceReport, State};
+use crate::ui::common::Dot;
+use crate::ui::palette::{theme, DIM_TEXT};
+use crate::ui::split::Split;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Paragraph, Wrap};
 use ratatui::Frame;
 
-mod card;
-mod detail;
+mod list;
+mod page;
 
-const DIM: Color = Color::Rgb(110, 110, 130);
 const FAINT: Color = Color::Rgb(60, 60, 75);
-const CARD_H: u16 = 6;
-const CARD_MIN_W: u16 = 34;
-const DETAIL_MAX_H: u16 = 22;
 
 pub(crate) fn render_resources_body(frame: &mut Frame, area: Rect, app: &mut App) {
-    app.render.resource_cards.clear();
-    if area.height < 3 || area.width < 20 {
+    app.render.split = Default::default();
+    app.render.resource_windows.clear();
+    if area.height < 2 || area.width < 10 {
         return;
     }
     app.resources.reload_if_stale();
     let report = app.resources.report();
-    let snapshot = &app.resources.snapshot;
-
     if report.resources.is_empty() {
-        let path = crate::resources::config_path()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "~/.hal/resources.toml".into());
-        let lines = vec![
-            Line::default(),
-            Line::from(Span::styled(
-                format!("  No resources in {path}."),
-                Style::default().fg(Color::White),
-            )),
-            Line::from(Span::styled(
-                "  Add a [resources.<name>] table with a host and a description; see docs/resource-management.md.",
-                Style::default().fg(DIM),
-            )),
-        ];
-        frame.render_widget(Paragraph::new(lines), area);
+        render_empty(frame, area);
         return;
     }
+    let split = Split::of(area, false);
+    app.render.split.page = split.page;
+    list::render(frame, split, app, &report);
+    if !split.page.is_empty() {
+        page::render(frame, split, app, &report);
+    }
+    split.dim_unfocused(frame);
+}
 
-    let mut y = area.y;
-    let bottom = area.y + area.height;
-    let overview = overview_lines(&report, snapshot.has_ledger, area.width);
-    let overview_h = (overview.len() as u16).min(area.height);
-    frame.render_widget(
-        Paragraph::new(overview),
-        Rect::new(area.x, y, area.width, overview_h),
+fn render_empty(frame: &mut Frame, area: Rect) {
+    let path = crate::resources::config_path()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "~/.hal/resources.toml".into());
+    let text = format!(
+        " No resources in {path}. Add a [resources.<name>] table with a host and a description; see docs/resource-management.md."
     );
-    y += overview_h;
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            text,
+            Style::default().fg(DIM_TEXT),
+        )))
+        .wrap(Wrap { trim: false }),
+        area,
+    );
+}
 
-    // The accounts band sits at the bottom when the screen has room for it
-    // after the cards; the selected resource's detail takes what is left.
-    let accounts = account_lines(&snapshot.accounts, area.width);
-    let cols = (area.width / CARD_MIN_W).clamp(1, 4) as usize;
-    app.resources.cols = cols;
-    let rows = report.resources.len().div_ceil(cols);
-    let room = bottom.saturating_sub(y);
-    // The cards get at most half the room, so the detail always shows.
-    let grid_rows = (rows as u16).min((room / 2 / CARD_H).max(1)) as usize;
-    let grid_h = (grid_rows as u16 * CARD_H).min(room);
-    let selected = app.resources.selected.min(report.resources.len() - 1);
-    // Scroll the grid a row at a time to keep the selected card on screen.
-    let first_row = (selected / cols).saturating_sub(grid_rows.saturating_sub(1));
-    let card_w = area.width / cols as u16;
-    for (i, resource) in report.resources.iter().enumerate() {
-        let row = i / cols;
-        if row < first_row || row >= first_row + grid_rows {
-            continue;
-        }
-        let col = (i % cols) as u16;
-        let w = if col as usize == cols - 1 {
-            area.width - card_w * col
-        } else {
-            card_w
-        };
-        let rect = Rect::new(
-            area.x + card_w * col,
-            y + (row - first_row) as u16 * CARD_H,
-            w,
-            CARD_H.min(bottom.saturating_sub(y + (row - first_row) as u16 * CARD_H)),
-        );
-        card::render(frame, rect, resource, i == selected);
-        app.render.resource_cards.push(rect, i);
-    }
-    y += grid_h;
-
-    let room = bottom.saturating_sub(y);
-    let accounts_h = accounts.len() as u16;
-    let show_accounts = accounts_h > 0 && room >= accounts_h + 8;
-    // The detail never needs more than this; the accounts follow it rather
-    // than sinking to the bottom of a tall screen.
-    let detail_h = if show_accounts {
-        (room - accounts_h - 1).min(DETAIL_MAX_H)
-    } else {
-        room
-    };
-    if detail_h >= 4 {
-        detail::render(
-            frame,
-            Rect::new(area.x, y, area.width, detail_h),
-            &report.resources[selected],
-            report.window,
-            report.skills_named,
-        );
-    }
-    if show_accounts {
-        frame.render_widget(
-            Paragraph::new(accounts),
-            Rect::new(area.x, y + detail_h + 1, area.width, accounts_h),
-        );
+/// A resource's dot: gray while it is free, white while it is held, green
+/// while someone waits for it.
+fn dot(r: &ResourceReport) -> Dot {
+    match &r.state {
+        State::Free => Dot::Resting,
+        State::Held { queue, .. } if queue.is_empty() => Dot::Working,
+        State::Held { .. } => Dot::Waiting,
     }
 }
 
-/// The resource's mark: a phone, a checkout, or a machine.
-pub(super) fn icon(r: &crate::resource_stats::Resource) -> &'static str {
-    let text = format!(
-        "{} {}",
-        r.name,
-        r.description.as_deref().unwrap_or_default()
-    )
-    .to_lowercase();
+/// The resource's mark: a phone, a checkout, a game client, or a machine.
+/// Its group says which when it has one; a description mentions other
+/// things too.
+fn icon(r: &crate::resource_stats::Resource) -> &'static str {
+    let text = match &r.group {
+        Some(group) => group.to_lowercase(),
+        None => format!(
+            "{} {}",
+            r.name,
+            r.description.as_deref().unwrap_or_default()
+        )
+        .to_lowercase(),
+    };
     let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
     if has(&["phone", "android", "ios", "device", "tablet"]) {
         "󰄜"
@@ -140,22 +90,15 @@ pub(super) fn icon(r: &crate::resource_stats::Resource) -> &'static str {
         "󰊢"
     } else if has(&["gpu", "cuda"]) {
         "󰢮"
+    } else if has(&["client", "game"]) {
+        "󰊴"
     } else {
         "󰒋"
     }
 }
 
-/// The colour a resource's state wears: its border and its dot.
-pub(super) fn state_color(r: &ResourceReport) -> Color {
-    match &r.state {
-        State::Free => theme().resting,
-        State::Held { queue, .. } if !queue.is_empty() => theme().waiting,
-        State::Held { .. } => theme().working,
-    }
-}
-
 /// Usage colour of a 0..=1 share: the title bar's quota colours.
-pub(super) fn share_color(share: f64) -> Color {
+fn share_color(share: f64) -> Color {
     if share >= 0.8 {
         theme().usage_high
     } else if share >= 0.5 {
@@ -166,239 +109,15 @@ pub(super) fn share_color(share: f64) -> Color {
 }
 
 /// `share` as a whole percent.
-pub(super) fn pct(share: f64) -> String {
+fn pct(share: f64) -> String {
     // An empty sum is `-0.0`; adding zero keeps the sign off the screen.
     format!("{:.0}%", (share * 100.0).round() + 0.0)
 }
 
-/// Eight heights of a bar, lowest first.
-const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-
-/// `buckets` drawn `height` rows tall across `width` columns, top row
-/// first. An empty slice keeps a faint floor so the axis reads as time.
-pub(super) fn chart(buckets: &[f64], width: usize, height: usize) -> Vec<Line<'static>> {
-    if buckets.is_empty() || width == 0 || height == 0 {
-        return Vec::new();
-    }
-    let levels = (height * 8) as f64;
-    let column = |x: usize| buckets[(x * buckets.len() / width).min(buckets.len() - 1)];
-    (0..height)
-        .map(|row| {
-            let floor = (height - 1 - row) * 8;
-            let spans: Vec<Span<'static>> = (0..width)
-                .map(|x| {
-                    let v = column(x);
-                    let level = (v * levels).round() as usize;
-                    let (glyph, color) = if level > floor + 7 {
-                        ('█', share_color(v))
-                    } else if level > floor {
-                        (BLOCKS[level - floor - 1], share_color(v))
-                    } else if row == height - 1 {
-                        ('▁', FAINT)
-                    } else {
-                        (' ', FAINT)
-                    };
-                    Span::styled(glyph.to_string(), Style::default().fg(color))
-                })
-                .collect();
-            Line::from(spans)
-        })
-        .collect()
-}
-
-fn chip(text: String, on: bool) -> Span<'static> {
-    if on {
-        Span::styled(
-            text,
-            Style::default()
-                .fg(Color::Black)
-                .bg(accent_fg())
-                .add_modifier(Modifier::BOLD),
-        )
-    } else {
-        Span::styled(text, Style::default().fg(DIM))
-    }
-}
-
-fn overview_lines(report: &Report, has_ledger: bool, width: u16) -> Vec<Line<'static>> {
-    let held = report
-        .resources
-        .iter()
-        .filter(|r| matches!(r.state, State::Held { .. }))
-        .count();
-    let queued: usize = report
-        .resources
-        .iter()
-        .map(|r| match &r.state {
-            State::Held { queue, .. } => queue.len(),
-            State::Free => 0,
-        })
-        .sum();
-    let busiest = report
-        .resources
-        .iter()
-        .max_by(|a, b| a.busy.total_cmp(&b.busy));
-    let mut spans = vec![
-        Span::raw("  "),
-        Span::styled(
-            format!("󰒋 {} resources", report.resources.len()),
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::raw("   "),
-        Span::styled("● ", Style::default().fg(theme().working)),
-        Span::styled(format!("{held} held"), Style::default().fg(Color::White)),
-        Span::raw("   "),
-        Span::styled(
-            "󰔟 ",
-            Style::default().fg(if queued > 0 { theme().waiting } else { DIM }),
-        ),
-        Span::styled(
-            format!("{queued} queued"),
-            Style::default().fg(Color::White),
-        ),
-    ];
-    let mut chips: Vec<Span<'static>> = Vec::new();
-    for w in Window::ALL {
-        chips.push(Span::raw(" "));
-        chips.push(chip(format!(" {} ", w.label()), w == report.window));
-    }
-    chips.push(Span::raw("  "));
-    let width_of = |spans: &[Span]| {
-        spans
-            .iter()
-            .map(|s| s.content.chars().count())
-            .sum::<usize>()
-    };
-    let right = width_of(&chips);
-    if let Some(b) = busiest.filter(|b| b.busy > 0.0) {
-        let busiest = [
-            Span::raw("   "),
-            Span::styled("busiest ", Style::default().fg(DIM)),
-            Span::styled(b.resource.name.clone(), Style::default().fg(Color::White)),
-            Span::styled(
-                format!(" {}", pct(b.busy)),
-                Style::default().fg(share_color(b.busy)),
-            ),
-        ];
-        // The window chips matter more than the busiest name on a narrow screen.
-        if width_of(&spans) + width_of(&busiest) + right < width as usize {
-            spans.extend(busiest);
-        }
-    }
-    let left = width_of(&spans);
-    let gap = (width as usize).saturating_sub(left + right).max(1);
-    spans.push(Span::raw(" ".repeat(gap)));
-    spans.extend(chips);
-
-    let mut lines = vec![Line::default(), Line::from(spans)];
-    if !has_ledger {
-        lines.push(Line::from(Span::styled(
-            "  History starts with the next claim: the broker begins its ledger on its next save.",
-            Style::default().fg(DIM),
-        )));
-    }
-    lines.push(Line::default());
-    lines
-}
-
-fn account_lines(accounts: &[crate::resource_stats::Account], width: u16) -> Vec<Line<'static>> {
-    if accounts.is_empty() {
-        return Vec::new();
-    }
-    let mut lines = vec![Line::from(vec![
-        Span::styled(
-            "  󰀄 Accounts ",
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            "─".repeat((width as usize).saturating_sub(14)),
-            Style::default().fg(separator_fg()),
-        ),
-    ])];
-    let name_w = accounts
-        .iter()
-        .map(|a| a.name.chars().count())
-        .max()
-        .unwrap_or(0);
-    for a in accounts {
-        let (dot, color) = match a.health.as_str() {
-            "ready" => ("●", theme().working),
-            "throttled" | "unknown" => ("◐", theme().waiting),
-            "disabled" => ("○", DIM),
-            _ => ("✕", theme().failed),
-        };
-        let mut spans = vec![
-            Span::raw("    "),
-            Span::styled(format!("{dot} "), Style::default().fg(color)),
-            Span::styled(
-                format!("{:<name_w$}", a.name),
-                Style::default().fg(Color::White),
-            ),
-            Span::styled(format!("  {:<6}", a.provider), Style::default().fg(DIM)),
-        ];
-        if a.health != "ready" {
-            spans.push(Span::styled(
-                format!("  {}", a.health.replace('_', " ")),
-                Style::default().fg(color),
-            ));
-        }
-        for (name, used) in &a.windows {
-            let share = used / 100.0;
-            let filled = ((share * 12.0).round() as usize).min(12);
-            spans.extend([
-                Span::styled(
-                    format!("  {} ", window_label(name)),
-                    Style::default().fg(DIM),
-                ),
-                Span::styled("━".repeat(filled), Style::default().fg(share_color(share))),
-                Span::styled("╌".repeat(12 - filled), Style::default().fg(FAINT)),
-                Span::styled(
-                    format!(" {:>3.0}%", used),
-                    Style::default().fg(share_color(share)),
-                ),
-            ]);
-        }
-        lines.push(Line::from(spans));
-    }
-    lines
-}
-
-/// `five_hour` → `5h`; a Codex `codex:primary` stays itself.
-fn window_label(name: &str) -> String {
-    match name {
-        "five_hour" => "5h".into(),
-        "seven_day" => "7d".into(),
-        other => other.rsplit(':').next().unwrap_or(other).to_string(),
-    }
-}
-
-/// `held 12m`, for the open hold's age.
-pub(super) fn since(start: f64) -> String {
-    duration(crate::app::resources_now() - start)
-}
-
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_chart_fills_from_the_bottom() {
-        let lines = chart(&[0.0, 0.5, 1.0], 3, 2);
-        let text: Vec<String> = lines
-            .iter()
-            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
-            .collect();
-        assert_eq!(text, ["  █", "▁██"]);
-    }
-}
-
-#[cfg(all(test, unix))]
-mod render_tests {
-    use super::*;
+    use crate::resource_stats::Window;
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
 
@@ -417,12 +136,15 @@ ssh = "workhorse"
 [resources.android]
 host = "wh"
 description = "Android phone, for installing and running a client build"
+group = "Devices"
 [resources.main-tps]
 host = "main"
 description = "TPS checkout + Unity Editor on this machine"
+group = "Checkouts"
 [resources.wh-tps]
 host = "wh"
 description = "TPS checkout + Unity Editor on the workhorse"
+group = "Checkouts"
 [accounts.cc-1]
 provider = "claude"
 home_mode = "default"
@@ -560,33 +282,119 @@ home = "~/.codex"
     }
 
     #[test]
-    fn the_tab_draws_cards_detail_and_accounts() {
+    fn the_tab_draws_the_list_the_page_and_the_accounts() {
         crate::test_util::with_temp_home(|| {
             write_fixture(crate::app::resources_now());
             let mut app = App::new();
+            // The checkouts stand first; android, the last one, has the story.
+            app.resources.reload();
+            app.resources.select(2);
             let screen = draw(&mut app, 140, 48);
             if std::env::var_os("SHOW_RESOURCES").is_some() {
                 println!("{screen}");
             }
             for needle in [
-                "3 resources",
-                "android",
-                "main-tps",
-                "busy",
-                "Who holds it",
-                "What to change",
-                "never released it",
-                "cc-1",
+                " Checkouts ─",
+                "2 of 2 free",
+                "0 of 1 free",
+                "3 to fix  24m",
+                " Accounts ─",
+                "5h 63%  7d 41%",
                 "login required",
+                " ● android ",
+                "Last  24h  7d  30d   press w",
+                "Held 24m by tps/verification · queued: tps/implementation",
+                "Devices · on wh · ssh workhorse",
+                "31% busy",
+                "typical hold",
+                "What to fix",
+                "never released it",
+                "When it was busy",
+                "Who held it",
+                "unreleased",
             ] {
                 assert!(screen.contains(needle), "missing {needle:?} in\n{screen}");
             }
-            // Narrow screens stack the cards and the detail.
-            let narrow = draw(&mut app, 60, 40);
-            if std::env::var_os("SHOW_RESOURCES").is_some() {
-                println!("{narrow}");
+        });
+    }
+
+    // The page scrolls when it is taller than the screen, stops at its end,
+    // and opens at its top for another resource.
+    #[test]
+    fn the_page_scrolls_to_its_end_and_no_further() {
+        crate::test_util::with_temp_home(|| {
+            write_fixture(crate::app::resources_now());
+            let mut app = App::new();
+            app.resources.reload();
+            app.resources.select(2);
+            assert!(!draw(&mut app, 120, 16).contains("device-test"));
+            for _ in 0..20 {
+                app.resources.scroll_page(false);
             }
-            assert!(narrow.contains("android"));
+            assert!(draw(&mut app, 120, 16).contains("device-test"));
+            let end = app.resources.page_scroll;
+            assert!(end < 200, "clamped, not {end}");
+            app.resources.nav(-1);
+            assert_eq!(app.resources.page_scroll, 0);
+            // The narrowest page beside a list still fits the whole table.
+            app.resources.nav(1);
+            assert!(draw(&mut app, 80, 48).contains(" unreleased │"));
+        });
+    }
+
+    // A click on a row selects its resource; a heading takes none. The
+    // wheel moves the cursor over the list and the page over the page.
+    #[test]
+    fn the_mouse_selects_a_row_and_scrolls_the_page() {
+        use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        crate::test_util::with_temp_home(|| {
+            write_fixture(crate::app::resources_now());
+            let mut app = App::new();
+            app.current_tab = crate::app::Tab::Resources;
+            draw(&mut app, 120, 16);
+            let mouse = |app: &mut App, kind, column, row| {
+                app.mouse(MouseEvent {
+                    kind,
+                    column,
+                    row,
+                    modifiers: KeyModifiers::NONE,
+                });
+            };
+            let click = MouseEventKind::Down(MouseButton::Left);
+            mouse(&mut app, click, 3, 2);
+            assert_eq!(app.resources.selected, 1);
+            mouse(&mut app, click, 3, 0);
+            assert_eq!(app.resources.selected, 1);
+            mouse(&mut app, MouseEventKind::ScrollDown, 3, 2);
+            assert_eq!(app.resources.selected, 2);
+            mouse(&mut app, MouseEventKind::ScrollDown, 60, 8);
+            assert_eq!(app.resources.selected, 2);
+            assert!(app.resources.page_scroll > 0);
+        });
+    }
+
+    #[test]
+    fn a_click_on_a_window_chip_reports_over_it() {
+        use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+        crate::test_util::with_temp_home(|| {
+            write_fixture(crate::app::resources_now());
+            let mut app = App::new();
+            app.current_tab = crate::app::Tab::Resources;
+            let screen = draw(&mut app, 140, 48);
+            let (row, line) = screen
+                .lines()
+                .enumerate()
+                .find(|(_, l)| l.contains("30d"))
+                .unwrap();
+            let column = line[..line.find("30d").unwrap()].chars().count();
+            app.mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: column as u16,
+                row: row as u16,
+                modifiers: KeyModifiers::NONE,
+            });
+            assert_eq!(app.resources.window, Window::Month);
+            assert!(draw(&mut app, 140, 48).contains("Last 30d:"));
         });
     }
 }

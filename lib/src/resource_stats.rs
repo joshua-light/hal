@@ -21,6 +21,8 @@ pub struct Resource {
     /// The host's `ssh` name; `None` for this machine.
     pub ssh: Option<String>,
     pub description: Option<String>,
+    /// The heading it stands under in the tab: `Checkouts`, `Devices`.
+    pub group: Option<String>,
 }
 
 /// Who held or waited, as the ledger names them.
@@ -101,6 +103,7 @@ pub struct Account {
 /// Everything the broker has on disk.
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
+    /// By group, then by name; the ones without a group last.
     pub resources: Vec<Resource>,
     pub holds: Vec<Hold>,
     pub waits: Vec<Wait>,
@@ -177,6 +180,7 @@ struct HostEntry {
 struct ResourceEntry {
     host: String,
     description: Option<String>,
+    group: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -222,7 +226,7 @@ fn assemble(
     usage: BTreeMap<String, UsageEntry>,
     now: f64,
 ) -> Snapshot {
-    let resources = registry
+    let mut resources: Vec<Resource> = registry
         .resources
         .into_iter()
         .map(|(name, r)| Resource {
@@ -230,8 +234,11 @@ fn assemble(
             name,
             host: r.host,
             description: r.description,
+            group: r.group.filter(|g| !g.trim().is_empty()),
         })
         .collect();
+    // The registry reads by name, and a stable sort keeps that inside a group.
+    resources.sort_by_key(|r| (r.group.is_none(), r.group.clone()));
     let mut holds = Vec::new();
     let mut waits = Vec::new();
     // A broken line is one lost hold, not a lost history.
@@ -449,6 +456,17 @@ pub struct ResourceReport {
     /// Holders, most held first.
     pub shares: Vec<Share>,
     pub insights: Vec<Insight>,
+}
+
+impl ResourceReport {
+    /// How many of the insights ask for a change. Being unused is worth
+    /// saying, but there is nothing to fix in it.
+    pub fn fixes(&self) -> usize {
+        self.insights
+            .iter()
+            .filter(|i| !matches!(i, Insight::Unused))
+            .count()
+    }
 }
 
 /// The whole tab over one window.
@@ -770,6 +788,33 @@ home_mode = "default"
         assert_eq!(day.resources[1].insights, vec![Insight::Unused]);
         let week = report(&snapshot, Window::Week, NOW);
         assert_eq!(week.resources[0].holds, 4);
+    }
+
+    #[test]
+    fn resources_stand_by_group_and_the_ungrouped_come_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("resources.toml");
+        std::fs::write(
+            &config,
+            r#"
+[hosts.main]
+[resources.android]
+host = "main"
+group = "Devices"
+[resources.lock]
+host = "main"
+[resources.main-tps]
+host = "main"
+group = "Checkouts"
+[resources.wh-tps]
+host = "main"
+group = "Checkouts"
+"#,
+        )
+        .unwrap();
+        let snapshot = load_from(&config, dir.path(), NOW);
+        let names: Vec<_> = snapshot.resources.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["main-tps", "wh-tps", "android", "lock"]);
     }
 
     #[test]

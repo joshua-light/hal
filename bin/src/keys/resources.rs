@@ -8,10 +8,10 @@ pub(super) fn handle(app: &mut App, key: KeyEvent) {
     };
     let view = &mut app.resources;
     match key {
-        ResourcesKey::Left => view.step(-1, 0),
-        ResourcesKey::Right => view.step(1, 0),
-        ResourcesKey::Up => view.step(0, -1),
-        ResourcesKey::Down => view.step(0, 1),
+        ResourcesKey::Up => view.nav(-1),
+        ResourcesKey::Down => view.nav(1),
+        ResourcesKey::PageUp => view.scroll_page(true),
+        ResourcesKey::PageDown => view.scroll_page(false),
         ResourcesKey::Window => view.cycle_window(),
         ResourcesKey::Refresh => view.reload(),
     }

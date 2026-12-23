@@ -55,12 +55,15 @@ ssh = "workhorse"
 [resources.main-tps]
 host = "main"
 description = "TPS checkout + Unity Editor on this machine"
+group = "Checkouts"
 [resources.wh-tps]
 host = "wh"
 description = "TPS checkout + Unity Editor on the workhorse"
+group = "Checkouts"
 [resources.android]
 host = "wh"
 description = "Android phone, for installing and running a client build"
+group = "Devices"
 ```
 
 The config lists what exists and where, not who needs it. Only the session
@@ -91,6 +94,11 @@ it is the only thing that tells a session whether it needs the resource. A
 resource on a remote host comes with the host's `ssh` name; the session still
 runs in tmux here and reaches the host over SSH. Holding `android` does not
 hold `wh-tps`, although both live on `wh`.
+
+`group` is optional and only for reading: the Resources tab lists the
+resources of a group under its name, with how many of them are free. Any name works;
+resources without one stand last, under `Other`. `hal resource list`
+repeats it; claims do not look at it.
 
 ### Sessions the hub did not launch
 

@@ -246,9 +246,10 @@ On the page:
 
 | IDE | Vim | Action |
 |---|---|---|
-| arrows | `h` `j` `k` `l` / arrows | Select a resource |
-| `w` | | Report over 24h, 7d or 30d |
+| `↑` `↓` | `j` `k` / `↓` `↑` | Select a resource |
+| `w` | | Report over the last 24h, 7d or 30d, in turn |
 | `F5` / `r` | `r` | Reread the broker's files |
+| `PgUp` / `PgDn` | | Scroll the page |
 
 ## Metrics
 
@@ -277,12 +278,12 @@ select text, drag with your terminal's bypass modifier held: usually
 | Where | Click | Wheel |
 |---|---|---|
 | Tab strip | Open the tab, with the keyboard on its list | |
-| Sidebar (Sessions and Tasks splits, Agents, Inbox) | Put the cursor on the row and the keyboard on the list; a task page being edited saves first, as `Esc` does | Move the cursor |
+| Sidebar (Sessions and Tasks splits, Agents, Inbox, Resources) | Put the cursor on the row and the keyboard on the list; a task page being edited saves first, as `Esc` does | Move the cursor |
 | Page beside it | Give the page the keyboard (the task page opens to edit, as `f` does); once the Sessions dock has it, clicks go to its pane | Scroll the page; on the Tasks split, move the cursor |
 | Sessions list and cards | Put the cursor on the session | Move the cursor |
 | Tasks board | Put the cursor on the card; on a column's empty space, on that column | Move the cursor in the column |
 | Notes | Select or fold a page, click the reader to edit, click the list to save and return | Select pages, scroll the reader or move the editing cursor |
-| Resources cards | Select the resource | |
+| `24h`, `7d`, `30d` on the Resources page | Report over that window | |
 | Metrics | | Move the cursor |
 | Task editor (popup or page) | Put the text cursor on the char clicked, in that field; drag moves it | Move the text cursor 3 lines |
 

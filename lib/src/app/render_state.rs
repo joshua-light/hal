@@ -1,4 +1,5 @@
 use super::{EditorField, Tab};
+use crate::resource_stats::Window;
 use ratatui::layout::{Position, Rect};
 
 /// Layout state computed (and clamp-written) by `ui/` during draw.
@@ -23,6 +24,8 @@ use ratatui::layout::{Position, Rect};
 ///   and `ui/sessions/list.rs` write [`Self::sessions`].
 /// - `ui/popups/task_input.rs` and `ui/tasks/page.rs` write
 ///   [`Self::task_fields`] for the task editor on screen.
+/// - `ui/resources/mod.rs` and its parts write [`Self::split`],
+///   [`Self::resources_scroll`] and [`Self::resource_windows`].
 /// - `ui/metrics/mod.rs` writes [`Self::metrics_view_height`],
 ///   [`Self::metrics_row_lines`], and [`Self::metrics_scroll`].
 pub struct RenderState {
@@ -58,6 +61,8 @@ pub struct RenderState {
     pub agents_scroll: u16,
     /// First visible row of the Inbox list.
     pub inbox_scroll: u16,
+    /// First visible row of the Resources list.
+    pub resources_scroll: u16,
     /// First visible row of the agent detail's open section, written by
     /// the renderer to keep the cursor on screen.
     pub agent_detail_scroll: usize,
@@ -73,8 +78,8 @@ pub struct RenderState {
     pub task_columns: Targets<usize>,
     /// Each card on the board, as `(column, row)` — the board's cursor.
     pub task_cards: Targets<(usize, usize)>,
-    /// Each Resources card, by its index in the report.
-    pub resource_cards: Targets<usize>,
+    /// Each chip of the Resources tab's window switch.
+    pub resource_windows: Targets<Window>,
     /// Each session's row or card in the List and Cards layouts, as
     /// `(group, index)`.
     pub sessions: Targets<(usize, usize)>,
@@ -116,8 +121,8 @@ impl<T> Default for Targets<T> {
 /// A sidebar-and-page tab as last drawn: the sidebar, the page beside it
 /// (either empty when the screen is too narrow for both), and the item each
 /// visible sidebar row shows, top to bottom — `None` for headers and gaps.
-/// Sessions are `(group, index)`; the flat Agents and Inbox lists are
-/// `(0, index)`; task cards are `(column, row)`, the board's cursor.
+/// Sessions are `(group, index)`; the flat Agents, Inbox and Resources
+/// lists are `(0, index)`; task cards are `(column, row)`, the board's cursor.
 #[derive(Default)]
 pub struct SplitAreas {
     pub sidebar: Rect,
@@ -149,13 +154,14 @@ impl Default for RenderState {
             task_page_list_scroll: 0,
             agents_scroll: 0,
             inbox_scroll: 0,
+            resources_scroll: 0,
             agent_detail_scroll: 0,
             dock_size: (30, 100),
             split: SplitAreas::default(),
             tabs: Targets::default(),
             task_columns: Targets::default(),
             task_cards: Targets::default(),
-            resource_cards: Targets::default(),
+            resource_windows: Targets::default(),
             sessions: Targets::default(),
             task_fields: Targets::default(),
         }

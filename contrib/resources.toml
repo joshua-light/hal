@@ -49,12 +49,15 @@ ssh = "workhorse"
 [resources.main-tps]
 host = "main"
 description = "TPS checkout + Unity Editor on this machine"
+group = "Checkouts"
 [resources.wh-tps]
 host = "wh"
 description = "TPS checkout + Unity Editor on the workhorse"
+group = "Checkouts"
 [resources.android]
 host = "wh"
 description = "Android phone, for installing and running a client build"
+group = "Devices"
 
 [profiles.sonnet-medium]
 provider = "claude"

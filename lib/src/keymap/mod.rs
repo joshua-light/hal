@@ -483,10 +483,10 @@ pub enum NotesKey {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResourcesKey {
-    Left,
-    Right,
     Up,
     Down,
+    PageUp,
+    PageDown,
     /// Step the report through 24h, 7d and 30d.
     Window,
     Refresh,

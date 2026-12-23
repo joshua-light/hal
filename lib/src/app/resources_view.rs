@@ -6,17 +6,20 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const STALE_AFTER: Duration = Duration::from_secs(5);
 
 /// Resources-tab state: the broker's files as last read, the window the
-/// report covers, and the selected card.
+/// report covers, and the selected resource.
 #[derive(Default)]
 pub struct ResourcesView {
     pub snapshot: Snapshot,
     pub window: Window,
     /// Index into the report's resources.
     pub selected: usize,
-    /// Cards per row, written by the renderer so up and down move a row.
-    pub cols: usize,
+    /// Lines the page is scrolled down; the renderer clamps it to the page.
+    pub page_scroll: u16,
     loaded_at: Option<Instant>,
 }
+
+/// Lines a page key scrolls.
+const PAGE: u16 = 10;
 
 pub(crate) fn now() -> f64 {
     SystemTime::now()
@@ -50,18 +53,25 @@ impl ResourcesView {
         self.window = self.window.next();
     }
 
-    /// Move the selection `dx` cards along a row and `dy` rows, staying on
-    /// the grid.
-    pub fn step(&mut self, dx: isize, dy: isize) {
-        let len = self.snapshot.resources.len();
-        if len == 0 {
-            return;
+    /// Put the cursor on resource `index`, its page at the top.
+    pub fn select(&mut self, index: usize) {
+        if index != self.selected && index < self.snapshot.resources.len() {
+            self.selected = index;
+            self.page_scroll = 0;
         }
-        let cols = self.cols.max(1) as isize;
-        let next = self.selected as isize + dx + dy * cols;
-        if (0..len as isize).contains(&next) {
-            self.selected = next as usize;
-        }
+    }
+
+    /// Move the cursor `delta` rows, stopping at either end of the list.
+    pub fn nav(&mut self, delta: isize) {
+        let last = self.snapshot.resources.len().saturating_sub(1);
+        self.select(self.selected.saturating_add_signed(delta).min(last));
+    }
+
+    pub fn scroll_page(&mut self, up: bool) {
+        self.page_scroll = match up {
+            true => self.page_scroll.saturating_sub(PAGE),
+            false => self.page_scroll.saturating_add(PAGE),
+        };
     }
 }
 
@@ -70,38 +80,28 @@ mod tests {
     use super::*;
     use crate::resource_stats::Resource;
 
-    fn view(n: usize, cols: usize) -> ResourcesView {
-        let mut view = ResourcesView {
-            cols,
-            ..Default::default()
-        };
-        view.snapshot.resources = (0..n)
-            .map(|i| Resource {
-                name: format!("r{i}"),
-                ..Default::default()
-            })
-            .collect();
+    fn view(n: usize) -> ResourcesView {
+        let mut view = ResourcesView::default();
+        view.snapshot.resources = vec![Resource::default(); n];
         view
     }
 
     #[test]
-    fn steps_move_along_the_grid_and_stop_at_its_edges() {
-        let mut v = view(5, 2);
-        v.step(0, 1);
-        assert_eq!(v.selected, 2);
-        v.step(1, 0);
-        assert_eq!(v.selected, 3);
-        v.step(0, 1);
-        assert_eq!(v.selected, 3, "no card below");
-        v.step(-1, -1);
-        assert_eq!(v.selected, 0);
-        v.step(-1, 0);
-        assert_eq!(v.selected, 0);
+    fn the_cursor_stops_at_either_end_and_opens_pages_at_their_top() {
+        let mut v = view(2);
+        v.scroll_page(false);
+        v.nav(-1);
+        assert_eq!((v.selected, v.page_scroll), (0, PAGE), "nothing moved");
+        v.nav(1);
+        assert_eq!((v.selected, v.page_scroll), (1, 0));
+        v.nav(1);
+        assert_eq!(v.selected, 1);
+        view(0).nav(1);
     }
 
     #[test]
     fn the_window_cycles() {
-        let mut v = view(1, 1);
+        let mut v = view(1);
         let seen: Vec<_> = (0..3)
             .map(|_| {
                 v.cycle_window();

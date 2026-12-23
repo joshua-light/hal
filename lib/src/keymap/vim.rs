@@ -169,12 +169,12 @@ pub(super) static MAPS: Keymaps = Keymaps {
         bind!(NotesKey::Reload, [F5]),
     ],
     resources: &[
-        bind!(ResourcesKey::Left, [LEFT, ch('h')], "h/j/k/l" => "select"),
-        bind!(ResourcesKey::Down, [DOWN, ch('j')], join),
+        bind!(ResourcesKey::Down, [DOWN, ch('j')], "j/k" => "select"),
         bind!(ResourcesKey::Up, [UP, ch('k')], join),
-        bind!(ResourcesKey::Right, [RIGHT, ch('l')], join),
-        bind!(ResourcesKey::Window, [ch('w')], "window"),
+        bind!(ResourcesKey::Window, [ch('w')], "24h/7d/30d"),
         bind!(ResourcesKey::Refresh, [ch('r')], "refresh"),
+        bind!(ResourcesKey::PageUp, [PGUP], "pgup/pgdn" => "scroll"),
+        bind!(ResourcesKey::PageDown, [PGDN], join),
     ],
     metrics: &[
         bind!(MetricsKey::Open, [ENTER], "view transcript"),

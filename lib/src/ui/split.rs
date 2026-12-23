@@ -1,4 +1,5 @@
-//! The sidebar-and-page layout Sessions, Tasks, Notes and Agents share:
+//! The sidebar-and-page layout Sessions, Tasks, Notes, Agents, Inbox and
+//! Resources share:
 //! a narrow list on the left, the selected item's page on the right. One
 //! side has the keyboard: the page's frame turns white while it is the one,
 //! the list's cursor row fades while it is not, and with
@@ -147,9 +148,14 @@ pub(crate) fn render_row(frame: &mut Frame, area: Rect, row: SidebarRow, cursor:
 /// ` 󰉋 name ──────`: a project's name, then a rule to the edge that
 /// separates it from the project above.
 pub(crate) fn project_line(name: &str, width: u16) -> Line<'static> {
+    heading_line("󰉋", name, width)
+}
+
+/// [`project_line`] for what is not a project, under its own `icon`.
+pub(crate) fn heading_line(icon: &str, name: &str, width: u16) -> Line<'static> {
     let width = width as usize;
     let name = crate::models::first_line_truncated(name, width.saturating_sub(6));
-    let title = format!(" 󰉋 {name} ");
+    let title = format!(" {icon} {name} ");
     let rule = "─".repeat(width.saturating_sub(title.chars().count()));
     Line::from(vec![
         Span::styled(

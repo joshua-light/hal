@@ -35,8 +35,8 @@ impl App {
         match self.current_tab {
             Tab::Sessions => self.sessions.layout == SessionsLayout::Split,
             Tab::Tasks => self.tasks.layout == TasksLayout::Split,
-            Tab::Agents | Tab::Inbox => true,
-            Tab::Notes | Tab::Resources | Tab::Metrics => false,
+            Tab::Agents | Tab::Inbox | Tab::Resources => true,
+            Tab::Notes | Tab::Metrics => false,
         }
     }
 
@@ -106,6 +106,14 @@ impl App {
                 .split
                 .page
                 .contains(Position::new(ev.column, ev.row));
+        // So does Resources.
+        if self.view == View::Grid && self.current_tab == Tab::Resources {
+            match on_page {
+                true => self.resources.scroll_page(up),
+                false => self.resources.nav(either(up, -1, 1)),
+            }
+            return Vec::new();
+        }
         match self.wheel_command(up, on_page) {
             Some(cmd) => self.execute(cmd),
             None => Vec::new(),
@@ -197,7 +205,8 @@ impl App {
 
     /// A left click on a board card or on a session's row or card in the
     /// List and Cards layouts puts the cursor on it; one on a column's
-    /// empty space moves the cursor to that column.
+    /// empty space moves the cursor to that column. On Resources it picks the
+    /// window whose chip it hit.
     fn click_moves_cursor(&mut self, ev: MouseEvent) -> bool {
         let clicked = ev.kind == MouseEventKind::Down(MouseButton::Left);
         if !clicked || self.view != View::Grid {
@@ -226,11 +235,11 @@ impl App {
                 session.is_some()
             }
             Tab::Resources => {
-                let card = render.resource_cards.at(x, y);
-                if let Some(index) = card {
-                    self.resources.selected = index;
+                let window = render.resource_windows.at(x, y);
+                if let Some(window) = window {
+                    self.resources.window = window;
                 }
-                card.is_some()
+                window.is_some()
             }
             Tab::Notes | Tab::Agents | Tab::Inbox | Tab::Metrics => false,
         }
@@ -268,7 +277,12 @@ impl App {
                     self.tasks.focus(col, row);
                 }
             }
-            Tab::Notes | Tab::Resources | Tab::Metrics => {}
+            Tab::Resources => {
+                if let Some((_, index)) = item {
+                    self.resources.select(index);
+                }
+            }
+            Tab::Notes | Tab::Metrics => {}
         }
     }
 
