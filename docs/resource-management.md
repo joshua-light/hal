@@ -222,7 +222,11 @@ default profiles to the second ones (`--marketplace` names which plugin
 marketplaces to share; repeat it for more). It never copies credentials, so
 each account keeps its own login. `--watchdog` (macOS only) installs the
 launchd job `local.hal.resources`, which runs `hal resource supervise`
-every 30 seconds, so replacement works while the TUI is closed.
+every 30 seconds, so replacement works while the TUI is closed. A pass prints
+one line with the workers it changed, or its error, and nothing when nothing
+changed. Its output goes to `~/.hal/resources/supervisor.log` and
+`supervisor-errors.log`; a file over 10 MB becomes `<name>.1`, replacing the
+one before.
 
 Every account also appears as a hub agent under its own name. An
 `[agents.<id>]` table pins an agent to an account with `account = "cc-1"`,

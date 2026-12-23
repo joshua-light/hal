@@ -187,7 +187,8 @@ const RESOURCE_HELP: &str = r#"hal resource
   status [--worker ID]                      Workers, their accounts and generations
   stop --worker ID [--reason TEXT]          End a worker's session
   retry --worker ID                         Requeue a blocked worker
-  supervise                                 Refresh quota and reconcile workers once
+  supervise                                 Refresh quota and reconcile workers once;
+                                            prints the workers it changed, if any
   hook                                      PreToolUse: records the transcript, notes quota
 
 Configuration: ~/.hal/resources.toml. Python 3.11+ and tmux required.
