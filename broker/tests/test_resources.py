@@ -52,7 +52,17 @@ class ResourceTests(unittest.TestCase):
                 patch.object(broker, 'tmux_exists', return_value=tmux_alive), \
                 patch.object(broker, 'tmux_server', return_value=server), \
                 patch.object(broker, 'run', return_value=type('done', (), {'returncode': 0, 'stdout': ''})()):
-            return {w['id']: w for w in broker.supervise(self.cfg, self.usage)}
+            self.changed = {w['id']: w for w in broker.supervise(self.cfg, self.usage)}
+        return broker.state()['workers']
+
+    def supervise_verb(self):
+        """What one `hal resource supervise` prints, a parsed line each."""
+        with patch.object(broker, 'refresh', return_value=self.usage), \
+                patch.object(broker, 'launch'), patch.object(broker, 'bind_board'), \
+                patch.object(broker, 'tmux_exists', return_value=True), \
+                patch('sys.stdout', new_callable=io.StringIO) as out:
+            broker.main(['supervise'])
+        return [json.loads(line) for line in out.getvalue().splitlines()]
 
     def owner(self, worker, generation=None):
         return patch.dict(os.environ, HAL_RESOURCE_WORKER=worker['id'],
@@ -833,6 +843,44 @@ PROJECT="keep-project"
         broker.stop(worker, 'verified elsewhere')
         self.assertEqual(worker['status'], 'stopped')
         self.assertEqual(worker['events'][-1]['reason'], 'verified elsewhere')
+
+    def test_supervise_prints_the_workers_it_changed_and_nothing_when_none_did(self):
+        first = self.start(task='tk-1')
+        [line] = self.supervise_verb()
+        self.assertEqual([(w['id'], w['status']) for w in line['result']], [(first['id'], 'running')])
+        self.assertTrue(line['ok'] and line['at'])
+        self.assertEqual(self.supervise_verb(), [])
+        second = self.start(task='tk-2')
+        [line] = self.supervise_verb()
+        self.assertEqual([w['id'] for w in line['result']], [second['id']])
+
+    def test_supervise_reports_a_seat_granted_to_a_queued_worker(self):
+        worker = self.start()
+        self.supervise(tmux_alive=True)
+        db = broker.state()
+        db['workers'][worker['id']].update(wants=[next(iter(self.cfg['resources']))], wants_at=time.time())
+        broker.save(db)
+        self.supervise(tmux_alive=True)
+        self.assertEqual(self.changed[worker['id']]['holds'], [next(iter(self.cfg['resources']))])
+
+    def test_supervise_prints_every_error(self):
+        with patch.object(broker, 'load_config', side_effect=ValueError('bad config')), \
+                patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.assertEqual([broker.main(['supervise']) for _ in range(2)], [1, 1])
+        self.assertEqual([json.loads(line)['error'] for line in out.getvalue().splitlines()], ['bad config'] * 2)
+
+    def test_a_full_supervisor_log_is_set_aside_even_when_the_pass_fails(self):
+        broker.root().mkdir(parents=True)
+        log, errors = (broker.root() / name for name in broker.SUPERVISOR_LOGS)
+        log.write_text('x' * 11)
+        errors.write_text('x' * 10)
+        with patch.object(broker, 'SUPERVISOR_LOG_BYTES', 10), \
+                patch.object(broker, 'load_config', side_effect=ValueError('bad config')), \
+                patch('sys.stdout', new_callable=io.StringIO):
+            broker.main(['supervise'])
+        self.assertFalse(log.exists())
+        self.assertEqual(log.with_name('supervisor.log.1').read_text(), 'x' * 11)
+        self.assertTrue(errors.exists())
 
     def test_supervise_survives_a_stopping_worker_without_a_session(self):
         self.usage.clear()

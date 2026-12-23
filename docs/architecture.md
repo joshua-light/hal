@@ -129,7 +129,7 @@ cover the runtime.
 | Accounts, resources | `~/.hal/resources.toml`; broker state in `~/.hal/resources/` | broker, `resources` |
 | What a `session wait --as` reader was told | `~/.hal/news/<reader>.json` | `sessions::news` |
 | Pi heartbeats | `~/.hal/pi-heartbeats/<tmux>.json` | `sessions::pi_bridge` |
-| Titles, logs | the cache dir: `session-titles.json`, `hal_*.log` | `title`, `logging` |
+| Titles, logs | the cache dir: `session-titles.json`, `hal_*.log` (at most 100 MB a run; a new run keeps the 10 newest files) | `title`, `logging` |
 | Agent transcripts | `~/.claude/`, `~/.pi/agent/sessions/`, `~/.codex/sessions/`, `<data dir>/harness/` | the agents (read-only) |
 
 ## Where to change what

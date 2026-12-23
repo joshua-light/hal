@@ -1208,12 +1208,38 @@ def native_quota_error(worker, cfg):
     return False
 
 
+# What launchd appends the supervisor's output to; `install-resources.py`
+# names the files. Each keeps one older half, so it takes at most twice this,
+# plus what one pass writes.
+SUPERVISOR_LOGS = ('supervisor.log', 'supervisor-errors.log')
+SUPERVISOR_LOG_BYTES = 10 * 1024 * 1024
+
+
+def rotate_supervisor_logs():
+    """Set aside a log that is full. This pass still writes to the file launchd
+    opened for it, which is now the older one; the next pass gets a new file."""
+    for name in SUPERVISOR_LOGS:
+        path = root() / name
+        # A log that cannot be rotated must not stop the supervisor.
+        with contextlib.suppress(OSError):
+            if path.stat().st_size > SUPERVISOR_LOG_BYTES:
+                path.replace(path.with_name(name + '.1'))
+
+
+def summary(worker):
+    return {k: worker.get(k) for k in ('id', 'task', 'role', 'status', 'account', 'holds', 'wants',
+                                       'model', 'effort', 'generation')}
+
+
 def supervise(cfg, usage):
+    """Run one pass and return the workers it changed, as `summary` shows them."""
     # Only one reconciler can stop/launch sessions. State is saved before each
     # external effect; recovery replays only idempotent tmux lifecycle operations.
     with lock('supervisor'):
         with lock():
             db = state()
+            # Copied through JSON: the pass edits the lists a worker holds in place.
+            before = json.loads(json.dumps({key: summary(w) for key, w in db['workers'].items()}))
             for worker in list(db['workers'].values()):
                 status = worker['status']
                 if status in ('stopped', 'blocked'):
@@ -1297,7 +1323,7 @@ def supervise(cfg, usage):
             # `claim` and `release` already offer the queue themselves.
             grant_waiting(db)
             save(db)
-            return list(db['workers'].values())
+            return [now for key, w in db['workers'].items() if (now := summary(w)) != before[key]]
 
 
 def tool_activity(worker, ended, now):
@@ -1406,7 +1432,11 @@ def parser():
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    # The supervisor's lines are read later, in a log: each says when it was.
+    stamp = {'at': datetime.datetime.now().astimezone().isoformat(timespec='seconds')} if args.verb == 'supervise' else {}
     try:
+        if args.verb == 'supervise':
+            rotate_supervisor_logs()
         if args.verb == 'hook':
             result = hook()
             if result:
@@ -1431,8 +1461,9 @@ def main(argv=None):
             # refreshes usage and wakes workers queued on unknown/stale capacity.
             result = start_worker(args, cfg, read_json(root() / 'usage.json', {}))
         elif args.verb == 'supervise':
-            workers = supervise(cfg, refresh(cfg))
-            result = [{k: w.get(k) for k in ('id', 'task', 'role', 'status', 'account', 'holds', 'wants', 'model', 'effort', 'generation')} for w in workers]
+            result = supervise(cfg, refresh(cfg))
+            if not result:
+                return 0  # Runs every 30 seconds into a log: no news, no line.
         elif args.verb == '_exec':
             with lock():
                 db = state()
@@ -1478,14 +1509,14 @@ def main(argv=None):
                               'holds': [n for s in found for n in s.get('holds', [])],
                               'waiting_for': [n for s in found for n in s.get('wants', [])]}
                 save(db)
-        print(json.dumps({'ok': True, 'result': result}))
+        print(json.dumps({'ok': True, **stamp, 'result': result}))
         return 0
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         if args.verb == 'hook':
             # A broken hook must never block a tool: exit 1 shows the note, exit 2 would refuse.
             print('resource hook: ' + str(exc), file=sys.stderr)
             return 1
-        print(json.dumps({'ok': False, 'error': str(exc)}))
+        print(json.dumps({'ok': False, **stamp, 'error': str(exc)}))
         return 1
 
 
