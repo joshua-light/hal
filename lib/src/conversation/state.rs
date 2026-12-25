@@ -7,31 +7,35 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::path::Path;
 
-/// Check if a content Value (string or array) contains a `<command-name>` tag,
-/// which indicates a local slash command (/clear, /compact, etc.).
-fn content_contains_command_name(content: &Value) -> bool {
-    if let Some(text) = content.as_str() {
-        if text.contains("<command-name>") {
-            return true;
-        }
-    }
-    if let Some(arr) = content.as_array() {
-        for block in arr {
-            if block.get("type").and_then(|t| t.as_str()) == Some("text") {
-                if let Some(text) = block.get("text").and_then(|t| t.as_str()) {
-                    if text.contains("<command-name>") {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
+/// Whether any text of a user `content` (a bare string or typed blocks) belongs
+/// to a local slash command (/clear, /compact, etc.): its invocation, its
+/// output, or the bare `/compact` a plugin submits as a prompt.
+fn is_local_command(content: &Value) -> bool {
+    let blocks = content.as_array().into_iter().flatten();
+    let texts = blocks
+        .filter(|b| b.get("type").and_then(|t| t.as_str()) == Some("text"))
+        .filter_map(|b| b.get("text").and_then(|t| t.as_str()));
+    content.as_str().into_iter().chain(texts).any(|text| {
+        text.contains("<command-name>")
+            || text.starts_with("<local-command-stdout>")
+            || text.starts_with("<local-command-stderr>")
+            || text.split_whitespace().next() == Some("/compact")
+    })
+}
+
+/// Whether `entry` is the summary Claude Code writes in the user's name after
+/// a compaction. Nobody prompted it, so it says nothing about the turn: the
+/// entries before it still tell whether the agent was working or done.
+fn is_compact_summary(entry: &Value) -> bool {
+    entry.get("isCompactSummary").and_then(|v| v.as_bool()) == Some(true)
 }
 
 pub(super) fn is_meaningful_entry(entry: &Value) -> bool {
     // Skip metadata entries (e.g. local-command-caveat after /clear).
     if entry.get("isMeta").and_then(|v| v.as_bool()) == Some(true) {
+        return false;
+    }
+    if is_compact_summary(entry) {
         return false;
     }
 
@@ -48,7 +52,7 @@ pub(super) fn is_meaningful_entry(entry: &Value) -> bool {
                     }
                 }
                 // Skip local slash commands (/clear, /compact, etc.)
-                if content_contains_command_name(content) {
+                if is_local_command(content) {
                     return false;
                 }
             }
@@ -648,5 +652,75 @@ mod tests {
                     "input": {"plan": "do stuff"}}]}
         })];
         assert_eq!(extract_state(&entries), SessionState::WaitingForInput);
+    }
+
+    /// What Claude Code appends once it compacted the conversation.
+    fn compaction() -> Vec<Value> {
+        vec![
+            serde_json::json!({"type": "system", "subtype": "compact_boundary",
+                "content": "Conversation compacted"}),
+            serde_json::json!({"type": "user", "isCompactSummary": true,
+                "message": {"role": "user",
+                    "content": "This session is being continued from a previous conversation"}}),
+        ]
+    }
+
+    fn user(text: &str) -> Value {
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": text}})
+    }
+
+    fn assistant(stop: &str, block: Value) -> Value {
+        serde_json::json!({"type": "assistant",
+            "message": {"role": "assistant", "stop_reason": stop, "content": [block]}})
+    }
+
+    fn finished_turn() -> Vec<Value> {
+        let reply = serde_json::json!({"type": "text", "text": "Done."});
+        vec![user("Do the thing"), assistant("end_turn", reply)]
+    }
+
+    #[test]
+    fn extract_state_compacted_while_idle_is_waiting() {
+        let mut entries = finished_turn();
+        entries.extend(compaction());
+        entries.push(
+            serde_json::json!({"type": "system", "subtype": "informational",
+            "content": "Compacted while idle, before the prompt cache expired"}),
+        );
+        assert_eq!(extract_state(&entries), SessionState::WaitingForInput);
+    }
+
+    #[test]
+    fn extract_state_compacted_by_command_is_waiting() {
+        // `/compact` typed by the user leaves its invocation and output after
+        // the summary; submitted by a plugin, also a bare prompt before it.
+        let mut entries = finished_turn();
+        entries.push(user("/compact keep the plan"));
+        entries.extend(compaction());
+        entries.push(user("<command-name>/compact</command-name>"));
+        entries.push(user(
+            "<local-command-stdout>Compacted</local-command-stdout>",
+        ));
+        assert_eq!(extract_state(&entries), SessionState::WaitingForInput);
+    }
+
+    #[test]
+    fn extract_state_compacted_mid_turn_is_processing() {
+        let tool = serde_json::json!({"type": "tool_use", "id": "t1", "name": "Bash", "input": {}});
+        let mut entries = vec![user("Do the thing"), assistant("tool_use", tool)];
+        entries.push(
+            serde_json::json!({"type": "user", "message": {"role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": "t1"}]}}),
+        );
+        entries.extend(compaction());
+        assert_eq!(extract_state(&entries), SessionState::Processing);
+    }
+
+    #[test]
+    fn extract_state_prompt_after_compaction_is_processing() {
+        let mut entries = finished_turn();
+        entries.extend(compaction());
+        entries.push(user("Now the other thing"));
+        assert_eq!(extract_state(&entries), SessionState::Processing);
     }
 }
